@@ -45,7 +45,8 @@ if [ ! -f "$AP_PLAIN" ]; then
     if [[ "$AP_INNER" == *.md5 ]]; then
         c_ylw "md5 soneki doğrulanıyor (uzun sürer)"
         ( cd "$(dirname "$AP_INNER")" && md5sum -c "$(basename "$AP_INNER")" ) || die "AP md5 doğrulaması başarısız"
-        cp "$AP_INNER" "$AP_PLAIN"
+        # 8 GB'ı kopyalamak yerine hardlink (aynı dosya sistemi varsayımı)
+        ln -f "$AP_INNER" "$AP_PLAIN" 2>/dev/null || cp "$AP_INNER" "$AP_PLAIN"
     else
         cp "$AP_INNER" "$AP_PLAIN"
     fi
@@ -71,6 +72,12 @@ for f in "$ST"/images/*.lz4; do
     lz4 -d -f "$f" "${f%.lz4}" >/dev/null 2>&1 || die "lz4 açılamadı: $f"
 done
 ls -la "$ST/images"
+
+# disk tasarrufu: zip'ten çıkan AP kopyası + BL/CP/CSC artık gerekmiyor
+if [ -f "$ST/zip/.done" ] && [ "${KEEP_STOCK_ZIP_DIR:-0}" != "1" ]; then
+    c_ylw "zip açılımı siliniyor (AP zaten $ST/ap altında)"
+    rm -rf "$ST/zip"
+fi
 
 c_blu "== 4/5  super.img -> mantıksal bölümler"
 SUPER="$ST/images/super.img"

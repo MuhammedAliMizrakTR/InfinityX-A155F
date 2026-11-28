@@ -207,6 +207,13 @@ python3 "$KIT_DIR/scripts/verify-blobs.py" \
 # ---------------------------------------------------------------------------
 # 7. Derleme
 # ---------------------------------------------------------------------------
+# disk koruması: AOSP out ~150 GB ister
+FREE_GB=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+echo "boş disk: ${FREE_GB} GB"
+[ "${FREE_GB:-0}" -ge 200 ] || echo "UYARI: disk ${FREE_GB} GB — out/ sığmayabilir"
+# stok zip açılımı zaten silindi; AP + parts kalıyor
+du -sh "$WORK_DIR" "$SRC_DIR" 2>/dev/null | tail -2
+
 stage "m bacon"
 cd "$SRC_DIR"
 set +u; source build/envsetup.sh >/dev/null; lunch infinity_a15-userdebug >/dev/null; set -u
