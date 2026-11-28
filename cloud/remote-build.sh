@@ -33,7 +33,8 @@ WORK_DIR="${WORK_DIR:-/root/work}"
 OUT_DIR="${OUT_DIR:-/root/out}"
 DRIVE_PATH="${DRIVE_PATH:-InfinityX-A155F}"
 DRIVE_BUILD_DIR="${DRIVE_BUILD_DIR:-$DRIVE_PATH/builds/$(date +%Y%m%dT%H%M%S)}"
-KERNEL_VARIANT="${KERNEL_VARIANT:-stock}"
+KERNEL_VARIANT="${KERNEL_VARIANT:-bakasu}"        # kullanıcı seçimi: SUSFS
+WITH_GAPPS="${WITH_GAPPS:-true}"              # kullanıcı seçimi: GApps dahil
 STATUS_FILE=/root/STATUS
 JOBS="${JOBS:-$(nproc)}"
 
@@ -43,7 +44,24 @@ exec > >(tee -a "$LOG") 2>&1
 stage() { echo; echo "===== [$(date +%H:%M:%S)] $* ====="; echo "$*" > "$STATUS_FILE"; }
 ok()    { echo "OK: $*"; echo "OK: $*" > "$STATUS_FILE"; }
 fail()  { echo "FAIL: $*"; echo "FAIL: $*" > "$STATUS_FILE"; exit 1; }
-trap 'echo "FAIL: beklenmeyen hata (satir $LINENO)"; echo "FAIL: satir $LINENO" > /root/STATUS' ERR
+# Rapor (log + audit + sha) her senaryoda yüklenir: hata olsa da teşhis verisi kaybolmaz
+upload_report() {
+    local tarball=/root/out/build-report.tar.gz stage=/root/.report
+    rm -rf "$stage"; mkdir -p "$stage"
+    cp -f /root/build.log "$stage/" 2>/dev/null || true
+    cp -f /root/STATUS    "$stage/" 2>/dev/null || true
+    mkdir -p "$stage/out"
+    cp -f /root/out/*.txt /root/out/*.tar* /root/out/*.SHA256SUMS.txt "$stage/out/" 2>/dev/null || true
+    cp -rf /root/work/reports "$stage/out/reports" 2>/dev/null || true
+    tar -czf "$tarball" -C "$stage" . 2>/dev/null || true
+    if [ -s /root/upload-report.uri ]; then
+        python3 "$KIT_DIR/cloud/drive-upload.py" --uri-file /root/upload-report.uri \
+            --file "$tarball" || echo "UYARI: rapor yüklenemedi"
+    else
+        echo "rapor yerel: $tarball"
+    fi
+}
+trap 'upload_report; echo "FAIL: beklenmeyen hata (satir $LINENO)"; echo "FAIL: satir $LINENO" > /root/STATUS' ERR
 
 echo "kit=$KIT_DIR src=$SRC_DIR jobs=$JOBS kernel=$KERNEL_VARIANT"
 nproc; free -g | head -2; df -h / | tail -1
@@ -192,7 +210,6 @@ python3 "$KIT_DIR/scripts/verify-blobs.py" \
 stage "m bacon"
 cd "$SRC_DIR"
 set +u; source build/envsetup.sh >/dev/null; lunch infinity_a15-userdebug >/dev/null; set -u
-export WITH_GAPPS="${WITH_GAPPS:-false}"
 m bacon -j"$JOBS" || fail "derleme (log sonuna bakın)"
 
 ZIP="$(find out/target/product/a15 -maxdepth 1 -name '*.zip' -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)"
@@ -230,13 +247,20 @@ grep -q 'VERDICT: clean' "$OUT_AP.audit.txt" || fail "AP audit temiz değil"
 # ---------------------------------------------------------------------------
 stage "Drive'a yükleme: $DRIVE_BUILD_DIR"
 if [ -n "${RCLONE_REMOTE:-}" ]; then
-    rclone copy "$OUT_DIR/" "$RCLONE_REMOTE$DRIVE_BUILD_DIR/" \
-        --include 'AP_*' --progress || fail "rclone"
-    [ -n "${ZIP:-}" ] && rclone copy "$SRC_DIR/$ZIP" "$RCLONE_REMOTE$DRIVE_BUILD_DIR/" --progress
-    rclone copy /root/build.log "$RCLONE_REMOTE$DRIVE_BUILD_DIR/" --progress || true
+        rclone copy /root/build.log "$RCLONE_REMOTE$DRIVE_BUILD_DIR/" --progress || true
     rclone copy "$WORK_DIR/reports" "$RCLONE_REMOTE$DRIVE_BUILD_DIR/reports/" --progress || true
-    ok "AP tar: $DRIVE_BUILD_DIR/$(basename "$OUT_AP")"
-else
-    ok "AP tar yerel: $OUT_AP"
 fi
+
+# --- ön-yetkilendirilmiş oturumlarla yükleme (SA yazamaz; oturum kullanıcı adına) ---
+AP_URI=/root/upload-ap.uri
+REPORT_URI=/root/upload-report.uri
+if [ -s "$AP_URI" ]; then
+    python3 "$KIT_DIR/cloud/drive-upload.py" --uri-file "$AP_URI" --file "$OUT_AP" \
+        --state /root/.upload-ap.state || echo "UYARI: AP yüklenemedi (dosya sunucuda kalıyor)"
+else
+    echo "UYARI: /root/upload-ap.uri yok → AP yüklenmedi"
+fi
+echo "AP tar: $OUT_AP  ($(stat -c%s "$OUT_AP" 2>/dev/null) B)"
 echo "sha256: $(sha256sum "$OUT_AP" | cut -d' ' -f1)"
+upload_report
+ok "bitti: $(basename "$OUT_AP")"

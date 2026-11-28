@@ -1,31 +1,31 @@
-# Çalışma alanı / çıktılar
-.work/
-.out/
-out/
-*.log
 
-# Proprietary blob'lar (stok ROM'dan çıkarılır, telif nedeniyle repoda tutulmaz)
-vendor/samsung/a15/proprietary/
-
-# İkili imajlar
-device/samsung/a15/prebuilts/*
 !device/samsung/a15/prebuilts/README.md
+!modules/**/*.zip
+# Araç ikilileri
+# Düzenleyici
+# Proprietary blob'lar (stok ROM'dan çıkarılır, telif nedeniyle repoda tutulmaz)
+# Python
+# Çalışma alanı / çıktılar
+# İkili imajlar
 *.img
 *.img.lz4
+*.log
+*.pyc
+*.swp
 *.tar
 *.tar.md5
 *.zip
-!modules/**/*.zip
-
-# Araç ikilileri
-tools/bin/
-
-# Python
-__pycache__/
-*.pyc
-
-# Düzenleyici
-.idea/
-.vscode/
-*.swp
 .DS_Store
+.idea/
+.out/
+.secrets/
+.vscode/
+.work/
+/out/
+/tmp-*
+__pycache__/
+cloud/userdata.yaml
+device/samsung/a15/prebuilts/*
+out/
+tools/bin/
+vendor/samsung/a15/proprietary/

@@ -1,55 +1,57 @@
 #cloud-config
-# SPDX-License-Identifier: Apache-2.0
-# envsubst ile doldurulur (cloud/provision-hetzner.sh). Token düz metin YOKTUR;
-# rclone config base64 olarak geçer ve dosyaya 600 izniyle yazılır.
-
+# A155F — Infinity-X 17 kaynak derlemesi (Hetzner ccx53, PC'siz akış)
+#
+# Bu dosya `cloud/gen-userdata.sh` ile doldurulur; elle düzenlemeyin.
+# (repo, branch, kernel, gapps, service-account JSON, yükleme oturumları)
 package_update: true
 package_upgrade: false
+timezone: Europe/Istanbul
 
 packages:
-  - git
-  - curl
-  - wget
-  - unzip
-  - zip
-  - lz4
-  - zstd
-  - python3
-  - python3-pip
-  - ccache
-  - rsync
-  - ack
-  - libncurses5
-  - libssl-dev
   - bc
   - bison
+  - build-essential
+  - ccache
+  - curl
   - flex
+  - fontconfig
   - g++-multilib
   - gcc-multilib
+  - gettext
+  - git
+  - git-lfs
   - gnupg
   - gperf
+  - htop
   - imagemagick
+  - jq
+  - lib32ncurses-dev
   - lib32readline-dev
   - lib32z1-dev
-  - libc6-dev-i386
-  - libgl1-mesa-dev
+  - libelf-dev
+  - liblz4-tool
   - libssl-dev
-  - libx11-dev
+  - libswitch-perl
+  - libxml2
   - libxml2-utils
-  - lzop
+  - lz4
   - openjdk-21-jdk
   - pngcrush
+  - python3
+  - python3-pip
+  - rclone
+  - rsync
   - schedtool
   - squashfs-tools
+  - tmux
+  - unzip
   - xsltproc
   - zip
   - zlib1g-dev
   - android-sdk-libsparse-utils
-  - gettext
-  - htop
 
 write_files:
-  # Drive düzeni: dosyalar klasör kökünde, desenle bulunur (KERNEL_VARIANT)
+  # ---- derleme ayarları -------------------------------------------------
   - path: /root/build.env
     permissions: "0600"
     content: |
@@ -58,23 +60,57 @@ write_files:
       DRIVE_PATH=${DRIVE_PATH}
       KERNEL_VARIANT=${KERNEL_VARIANT}
       WITH_GAPPS=${WITH_GAPPS}
-      DRIVE_BUILD_DIR=${DRIVE_BUILD_DIR}
-      RCLONE_REMOTE=${RCLONE_REMOTE}
-      RCLONE_CONF_B64=${RCLONE_CONF_B64}
+      RCLONE_REMOTE=gdrive:
       KIT_DIR=/root/kit
       SRC_DIR=/root/infinity-x
+      WORK_DIR=/root/work
+      OUT_DIR=/root/out
       LOG=/root/build.log
 
+  # ---- Drive erişimi (service account, SADECE OKUMA) --------------------
+  # base64 tek satır: YAML girintisi bozulmasın diye
+  - path: /root/sa.json.b64
+    permissions: "0600"
+    content: "${SA_JSON_B64}"
+
+  # ---- ön-yetkilendirilmiş yükleme oturumları (Arena tarafında açıldı) --
+  - path: /root/upload-ap.uri
+    permissions: "0600"
+    content: "${UPLOAD_AP_URI}"
+  - path: /root/upload-report.uri
+    permissions: "0600"
+    content: "${UPLOAD_REPORT_URI}"
+
+  # ---- tarayıcıdan izleme ----------------------------------------------
+  - path: /etc/systemd/system/a15-status.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=A155F build status page (port 8080)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/bin/python3 /root/kit/cloud/status-page.py
+      Restart=always
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # ---- derleme servisi --------------------------------------------------
   - path: /etc/systemd/system/a15-build.service
     permissions: "0644"
     content: |
       [Unit]
       Description=A155F Infinity-X 17 cloud build
-      After=network-online.target
+      After=network-online.target a15-status.service
       Wants=network-online.target
 
       [Service]
       Type=oneshot
+      WorkingDirectory=/root
       ExecStart=/bin/bash -lc '/root/kit/cloud/remote-build.sh'
       StandardOutput=journal
       StandardError=journal
@@ -85,12 +121,26 @@ write_files:
       WantedBy=multi-user.target
 
 runcmd:
-  - [ bash, -lc, "echo 'bootstrap: klonlaniyor' > /root/STATUS" ]
-  - [ bash, -lc, "mkdir -p /root/.config/rclone && base64 -d <<< \"$(grep RCLONE_CONF_B64 /root/build.env | cut -d= -f2-)\" > /root/.config/rclone/rclone.conf && chmod 600 /root/.config/rclone/rclone.conf" ]
-  - [ bash, -lc, "source /root/build.env && git clone --depth=1 --branch \"$BRANCH\" \"$REPO_URL\" /root/kit || git clone --depth=1 \"$REPO_URL\" /root/kit" ]
-  - [ bash, -lc, "curl -s https://storage.googleapis.com/git-repo-downloads/repo > /usr/local/bin/repo && chmod +x /usr/local/bin/repo" ]
-  - [ bash, -lc, "ccache -M 100G || true" ]
-  - [ bash, -lc, "systemctl daemon-reload && systemctl enable --now a15-build.service" ]
-  - [ bash, -lc, "echo 'build basladi: journalctl -u a15-build -f' >> /root/STATUS" ]
+  - [ bash, -lc, "echo 'bootstrap: paketler kuruldu' > /root/STATUS" ]
 
-final_message: "cloud-init bitti. Derleme: journalctl -u a15-build -f"
+  # service account dosyasını çöz
+  - [ bash, -lc, "base64 -d /root/sa.json.b64 > /root/sa.json && chmod 600 /root/sa.json && python3 -c 'import json;json.load(open(\"/root/sa.json\"));print(\"sa.json gecerli\")'" ]
+
+  # rclone remote (SA, yalnızca indirme için)
+  - [ bash, -lc, "rclone config create gdrive drive scope=drive service_account_file=/root/sa.json >/dev/null 2>&1; rclone listremotes" ]
+
+  # kit deposu (public GitHub)
+  - [ bash, -lc, "rm -rf /root/kit && git clone --depth 1 --branch ${BRANCH} ${REPO_URL} /root/kit" ]
+
+  # repo aracı
+  - [ bash, -lc, "command -v repo || (curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo && chmod +x /usr/local/bin/repo) && repo --version | head -1" ]
+
+  # disk/ram raporu (status sayfasında görünsün)
+  - [ bash, -lc, "df -h / | tail -1 >> /root/STATUS; free -g | sed -n 2p >> /root/STATUS" ]
+
+  - [ bash, -lc, "systemctl daemon-reload && systemctl enable --now a15-status.service && sleep 2 && systemctl start a15-build.service" ]
+
+final_message: |
+  A155F derleme sunucusu hazır.
+  İzleme: http://<SUNUCU-IP>:8080
+  Durum dosyası: /root/STATUS   Log: /root/build.log

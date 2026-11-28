@@ -18,10 +18,26 @@ GitHub'ın ücretsiz `ubuntu-latest` runner'ı 14 GB RAM / ~70 GB disk verir →
 | D. GitHub Actions (self-hosted) | `.github/workflows/cloud-build.yml` | — | — | Kendi bulut VM'inizi runner yaparsanız |
 | E. Oracle Cloud Always Free | `provision-oci.sh` | 200 GB | 24 GB | Ücretsiz ama **ARM** (x86 imajı derlenemez) → sadece `lpmake`/paketleme |
 
-## Yol A — tek komutla Hetzner'de derle (önerilen)
+## Yol A — Hetzner + tarayıcı (PC'siz, önerilen)
+
+Ayrıntılı tıklama sırası: **`docs/12-VPS-KURULUM.md`**. Özet:
+
+1. Google Cloud'da service account + JSON anahtar (5 dk), Drive klasörünü
+   **Görüntüleyici** olarak paylaş.
+2. `cloud/gen-userdata.sh` ile cloud-init üret (içinde SA anahtarı base64,
+   yükleme oturumları, kernel/gapps seçimi).
+3. Hetzner konsolunda **Cloud config** alanına yapıştır → sunucu kendini kurar.
+4. `http://<IP>:8080` → canlı durum; sonuç Drive `builds/<tarih>/`.
+
+Service account Drive'a **yazamaz** (0 kota). Bu yüzden çıktı, Arena
+tarafında açılan **ön-yetkilendirilmiş resumable oturumla** yüklenir
+(`cloud/drive-upload.py`, 256 KiB hizalı parçalar, kesintiden devam).
+
+## Yol A2 — API token'ı olanlar için tek komut
 
 ```bash
 export HCLOUD_TOKEN=...              # https://console.hetzner.cloud → API token
+export RCLONE_CONF_B64=$(base64 -w0 ~/.config/rclone/rclone.conf)
 export RCLONE_REMOTE=gdrive:         # rclone remote adı (Drive)
 export KERNEL_VARIANT=stock          # stock | bakasu | kernelsunext
 export WITH_GAPPS=false              # true → GApps dahil
