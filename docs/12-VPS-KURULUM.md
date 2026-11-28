@@ -1,3 +1,7 @@
+> **Durum:** Kullanıcı kendi PC'sinde WSL2 ile derlemeye karar verdi →
+> **`docs/14-WSL2-DERLEME.md`**. Bu belge, ücretli bir VM'e geçilirse diye
+> saklanıyor (kod ve cloud-init hazır).
+
 # 12 — Sunucuyu kurma (yalnızca tarayıcı, PC yok)
 
 Bu belge, ROM'u **senin makinene hiç dokunmadan** derlemek için gereken

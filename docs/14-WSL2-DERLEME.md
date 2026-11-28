@@ -1,0 +1,158 @@
+# 14 — Windows + WSL2'de gerçek derleme
+
+Karar: **PC'de WSL2 Ubuntu** (600 GB boş alan var, kaynak+çıktı ≈ 285 GB).
+Bu belge sırayla yapılacakları verir. Toplam: **5–8 saat** (donanıma göre).
+
+```
+Windows (PowerShell)      WSL2 (Ubuntu)                sonuç
+────────────────────      ─────────────                ─────
+wsl --install          →  apt + repo + ccache      →   hazır ortam
+.wslconfig             →  repo sync (~100 GB)      →   kaynak ağacı
+PowerShell: uyku=kapalı→  stok aç + 2933 blob      →   vendor ağacı
+                          m bacon (3-6 saat)       →   ROM zip + imajlar
+                          05-make-super + AP tar   →   AP_*.tar  ← Odin
+```
+
+## 1. Windows tarafı (PowerShell, yönetici)
+
+```powershell
+# 1) WSL2 + Ubuntu 24.04
+wsl --install -d Ubuntu-24.04
+wsl --update
+wsl -l -v            # VERSION sütunu 2 olmalı; 1 ise: wsl --set-version Ubuntu-24.04 2
+
+# 2) PC uyumasın (derleme gece sürer)
+powercfg /change standby-timeout-ac 0
+powercfg /change hibernate-timeout-ac 0
+powercfg /change monitor-timeout-ac 15
+```
+
+### 2. Bellek / CPU sınırı — `C:\Users\<kullanıcı>\.wslconfig`
+
+WSL2 varsayılan olarak RAM'in %80'ini alır ve Windows'u boğabilir. Dosyayı
+Not Defteri ile oluştur:
+
+```ini
+[wsl2]
+memory=24GB          # PC'de 32 GB varsa 24GB, 16 GB varsa 12GB
+processors=8         # fiziksel çekirdek sayısı kadar
+swap=16GB
+localhostForwarding=true
+```
+
+Kaydettikten sonra PowerShell'de `wsl --shutdown` → Ubuntu'yu yeniden aç.
+
+> **RAM 16 GB'ın altındaysa:** derleme aşırı yavaşlar ve `Killed` hatası
+> verebilir. `scripts/07-wsl-setup.sh --swap 32G` ile Ubuntu içinde takas
+> dosyası açarız; `-j` sayısını 4'e düşürürüz.
+
+### 3. Antivirüs istisnası (isteğe bağlı, çok hızlandırır)
+
+Windows Güvenliği → Virüs ve tehdit koruması → Ayarları yönet → **Dışlamalar** →
+şu klasörü ekle:
+
+```
+%LOCALAPPDATA%\Packages\CanonicalGroupLimited.Ubuntu24.04LTS_79rhkp1fndgsc\LocalState
+```
+
+(Defender, `ext4.vhdx` içindeki her yazmayı taramaya çalışıp derlemeyi 2-3 kat
+yavaşlatıyor.)
+
+### 4. Disk yeri
+
+WSL diski `ext4.vhdx` dinamik büyür, üst sınırı 1 TB. 600 GB boş alan yeter:
+kaynak ~130 GB + `out/` ~120 GB + çalışma ~25 GB + girdiler 7 GB ≈ **285 GB**.
+C: darsa VHDX'i D:'ye taşı:
+
+```powershell
+wsl --export Ubuntu-24.04 D:\ubuntu-backup.tar
+wsl --unregister Ubuntu-24.04
+wsl --import Ubuntu-24.04 D:\wsl\ubuntu D:\ubuntu-backup.tar
+```
+
+## 2. Ubuntu tarafı (WSL terminali)
+
+```bash
+cd ~
+sudo apt-get update && sudo apt-get install -y git curl
+
+# kit deposu
+git clone --depth 1 --branch arena/d8424e6a-infinityx-a155f \
+    https://github.com/MuhammedAliMizrakTR/InfinityX-A155F.git ~/a15-kit
+
+# ortamı kur (bağımlılıklar, repo, ccache, lpmake/lpdump/lpunpack)
+cd ~/a15-kit
+bash scripts/07-wsl-setup.sh \
+  --stock  /mnt/c/Users/<KULLANICI>/Downloads/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip \
+  --kernel /mnt/c/Users/<KULLANICI>/Downloads/bakasu_35262_susfs_v2.4.0_A155FXXS7CYG4_A15_GKI.tar
+```
+
+> Dosyaları Drive'dan **Windows'a** indir (tarayıcıyla), sonra yukarıdaki
+> `/mnt/c/...` yolu ile WSL'e kopyalıyoruz. Doğrudan `/mnt/c` üzerinde
+> derleme **yapmıyoruz** (dosya sistemi yavaş ve büyük/küçük harf duyarsız).
+
+Script bitince `~/a15-in` içinde zip + kernel tar, `~/bin` içinde `lpmake`,
+`lpdump`, `lpunpack` olur.
+
+## 3. Derleme
+
+```bash
+cd ~/a15-kit
+bash scripts/08-wsl-build.sh --all
+```
+
+| Aşama | Ne yapar | Süre (8 çekirdek) | Log |
+|---|---|---:|---|
+| `--sync` | `repo init/sync` + cihaz ağacını yerleştirir | 40–90 dk | `~/a15-logs/sync.log` |
+| `--unpack` | stok zip → AP tar → imajlar → `super` → bölümler | 15–25 dk | `unpack.log` |
+| `--blobs` | 2933 blob + çapraz denetim | 15–20 dk | `blobs.log` |
+| `--build` | `lunch infinity_a15-userdebug` + `m bacon` | 3–6 saat | `build.log` |
+| `--package` | `super.img` + **AP tar** + audit | 25–40 dk | `package.log` |
+
+Aşamalar tek tek de çalıştırılabilir ve **kaldığı yerden devam eder**:
+
+```bash
+bash scripts/08-wsl-build.sh --sync
+bash scripts/08-wsl-build.sh --unpack --blobs
+bash scripts/08-wsl-build.sh --build                 # gece bırak
+bash scripts/08-wsl-build.sh --package
+```
+
+Seçenekler: `--jobs 8`, `--gapps false`, `--kernel-variant stock|bakasu|kernelsunext`.
+
+Çıktı: `~/a15-out/AP_SM-A155F_InfinityX-A17_bakasu_<tarih>.tar` + `.audit.txt`
++ `.SHA256SUMS.txt`.
+
+## 4. Sık karşılaşılan hatalar
+
+| Hata | Sebep / çözüm |
+|---|---|
+| `repo: command not found` | `export PATH="$HOME/bin:$PATH"` (script `.bashrc`'ye ekliyor; terminali yeniden aç) |
+| `ninja: build stopped: subcommand failed` | `grep -n -A20 'FAILED:' ~/a15-logs/build.log \| head -60` → ilk `error:` satırı gerçek sebeptir |
+| `Killed` / `virtual memory exhausted` | RAM az: `--jobs 4` ile tekrar, `.wslconfig`de `swap=32GB`, `--swap 32G` |
+| `No space left on device` | `rm -rf ~/infinity-x/out/soong/.intermediates` veya `m clean`; VHDX büyümesi Windows diskinde yer istiyor |
+| `error: external/jdk ...` / java sürümü | `sudo apt install openjdk-21-jdk` ve `sudo update-alternatives --config java` → 21 |
+| `curl: (6) Could not resolve host` | WSL'de DNS: `sudo sh -c 'echo "nameserver 1.1.1.1" > /etc/resolv.conf'` |
+| Derleme bitiyor ama `super.img` yok | Normal: `--package` aşaması `05-make-super.py` ile üretir |
+| `lpmake bulunamadı` | `~/bin/lpmake` yok → `07-wsl-setup.sh` tekrar çalıştır (internet gerekir) |
+
+Yardım isterken şunları gönder: `tail -60 ~/a15-logs/build.log` ve
+`grep -n 'FAILED:' ~/a15-logs/build.log | head`.
+
+## 5. AP tar'ı cihaza atma
+
+1. Telefon kapalı → **Ses Açma + Ses Kısma** basılı tut, USB'ye tak → uyarıyı onayla
+2. Odin 3.14.x (Windows) → **AP** alanına `AP_SM-A155F_...tar`
+3. `Auto Reboot` ✅ · `F. Reset Time` ✅ · `Nand Erase` ❌ · `Repartition` ❌
+4. **Start** (ilk açılış 5–15 dk sürebilir)
+
+> Bir şey ters giderse: aynı Odin ile **stok AP + CSC (HOME_CSC değil)** yükleyip
+> cihazı stok hâle döndürebilirsin — elindeki `*_fac.zip` bu yüzden silinmemeli.
+
+## 6. İlk build sonrası sıra
+
+1. Açılış testi: SIM hattı, parmak izi, kamera, Wi-Fi/BT, VoLTE
+2. Kamera açılmazsa: `tools/bridge/camera/probe.sh --open` → çıktı → `analyze.py`
+   (C0→C5 planı, `docs/05`)
+3. SIM düşmesi olursa: `tools/soak-sim.sh` + `modules/simfix`
+4. `docs/09-TEST.md` kontrol listesi

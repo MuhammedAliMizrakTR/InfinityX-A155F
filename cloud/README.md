@@ -18,7 +18,12 @@ GitHub'ın ücretsiz `ubuntu-latest` runner'ı 14 GB RAM / ~70 GB disk verir →
 | D. GitHub Actions (self-hosted) | `.github/workflows/cloud-build.yml` | — | — | Kendi bulut VM'inizi runner yaparsanız |
 | E. Oracle Cloud Always Free | `provision-oci.sh` | 200 GB | 24 GB | Ücretsiz ama **ARM** (x86 imajı derlenemez) → sadece `lpmake`/paketleme |
 
-## Yol 0 — Google Colab (ücretsiz, bugün çalışır) ⬅ güncel karar
+## Yol W — **WSL2 (güncel karar)** → `docs/14-WSL2-DERLEME.md`
+
+Kullanıcı kendi PC'sinde derliyor: `scripts/07-wsl-setup.sh` + `scripts/08-wsl-build.sh`.
+Bulut yolları (aşağıdakiler) artık yedek.
+
+## Yol 0 — Google Colab (ücretsiz)
 
 `cloud/colab/infinityx_a15_build.ipynb` → stok ROM açma, **2933 blob** çıkarma,
 `super.img` üretimi (statik lpmake, AOSP gerekmez), **stok-eşdeğer D0 AP tar**

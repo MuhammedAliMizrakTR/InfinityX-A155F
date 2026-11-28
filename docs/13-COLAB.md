@@ -1,5 +1,9 @@
 # 13 — Google Colab ile ne yapılır, ne yapılamaz
 
+> **Güncel karar (2026-11-28):** Kullanıcı kendi PC'sinde **WSL2** ile derleyecek
+> → `docs/14-WSL2-DERLEME.md`. Bu belge yalnızca Colab'ın ne yapabildiğini ve
+> PC'siz senaryodaki yedek yolu kaydeder (D0 paketleme hâlâ geçerli bir sınav).
+
 Kullanıcı kararı: **Hetzner yok, ücret yok → Colab.** Bu belge Colab'ın sınırını
 sayıyla koyar ve sınırın içinde kalan işi tarif eder.
 

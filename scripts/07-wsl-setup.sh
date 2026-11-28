@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# WSL2 Ubuntu'yu A155F derlemesine hazırlar (idempotent, tekrar çalıştırılabilir).
+#
+#   bash scripts/07-wsl-setup.sh \
+#        --stock /mnt/c/Users/<kullanici>/Downloads/SAMFW.COM_SM-A155F_XSG_..._fac.zip \
+#        --kernel /mnt/c/Users/<kullanici>/Downloads/bakasu_..._GKI.tar
+#
+# Yaptıkları:
+#   1. Ortam denetimi (WSL mi, disk, RAM, CPU) + .wslconfig önerisi
+#   2. AOSP 17 bağımlılıkları (paket bazında toleranslı — 24.04'te bazıları yok)
+#   3. `repo` launcher
+#   4. ccache 100 GB
+#   5. Statik lpmake/lpdump/lpunpack (apt'te yok)
+#   6. Kit deposunu ~/a15-kit'e klonlar
+#   7. Stok ROM + kernel tar'ını ~/a15-in'e kopyalar
+set -uo pipefail
+
+KIT_BRANCH="${KIT_BRANCH:-arena/d8424e6a-infinityx-a155f}"
+KIT_REPO="${KIT_REPO:-https://github.com/MuhammedAliMizrakTR/InfinityX-A155F.git}"
+KIT_DIR="${KIT_DIR:-$HOME/a15-kit}"
+IN_DIR="$HOME/a15-in"
+STOCK=""; KERNEL=""; DO_SWAP="${DO_SWAP:-}"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --stock)   STOCK="$2"; shift 2 ;;
+        --kernel)  KERNEL="$2"; shift 2 ;;
+        --swap)    DO_SWAP="$2"; shift 2 ;;      # ör. --swap 32G (RAM < 32 GB ise önerilir)
+        --skip-apt) SKIP_APT=1; shift ;;
+        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        *) echo "bilinmeyen argüman: $1"; exit 2 ;;
+    esac
+done
+
+say()  { printf '\n\033[1;36m== %s\033[0m\n' "$*"; }
+ok()   { printf '\033[32m  ✓ %s\033[0m\n' "$*"; }
+warn() { printf '\033[33m  ! %s\033[0m\n' "$*"; }
+die()  { printf '\033[31m  ✗ %s\033[0m\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------------------
+say "1/7  Ortam"
+grep -qi microsoft /proc/version && ok "WSL2 algılandı" || warn "WSL değil gibi (yine de devam)"
+if pwd | grep -q '^/mnt/'; then
+    die "/mnt/... altında çalışmayın. Ev dizinine geçin:  cd ~"
+fi
+ok "çalışma dizini: $(pwd)"
+DISTRO="$(. /etc/os-release && echo "$PRETTY_NAME")"
+KERNELV="$(uname -r)"
+ok "dağıtım: $DISTRO   çekirdek: $KERNELV"
+
+RAM_GB=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
+CPUS=$(nproc)
+FREE_GB=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
+ok "RAM: ${RAM_GB} GB   CPU: ${CPUS}   boş disk: ${FREE_GB} GB"
+
+if [ "${FREE_GB:-0}" -lt 300 ]; then
+    warn "300 GB'ın altında boş alan: kaynak ~130 GB + out ~120 GB + çalışma ~25 GB"
+    warn "Windows'ta yer açın veya VHDX'i büyük diske taşıyın (docs/14 §2)"
+else
+    ok "disk yeterli"
+fi
+if [ "$RAM_GB" -lt 16 ]; then
+    warn "16 GB altı RAM: derleme çok yavaşlar; --swap 32G ile takas ekleyin"
+fi
+JOBS=$CPUS
+[ "$JOBS" -gt 16 ] && JOBS=16
+[ "$RAM_GB" -lt 24 ] && [ "$JOBS" -gt 8 ] && JOBS=8
+ok "önerilen -j$JOBS"
+
+if [ -n "$DO_SWAP" ]; then
+    if swapon --show | grep -q '/swapfile'; then
+        ok "takas zaten var: $(swapon --show=NAME,SIZE --noheadings | head -1)"
+    else
+        say "takas ekleniyor: $DO_SWAP"
+        if sudo fallocate -l "$DO_SWAP" /swapfile && sudo chmod 600 /swapfile \
+           && sudo mkswap /swapfile >/dev/null && sudo swapon /swapfile; then
+            grep -q '^/swapfile' /etc/fstab || \
+                echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+            ok "takas: $(swapon --show=NAME,SIZE --noheadings | head -1)"
+        else
+            warn "takas eklenemedi (Windows diskinde yer var mı?)"
+        fi
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+say "2/7  Bağımlılıklar (paket bazında toleranslı)"
+if [ -z "${SKIP_APT:-}" ]; then
+    sudo apt-get -qq update || warn "apt update sorunlu, devam"
+    PKGS="bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs
+          gnupg gperf imagemagick libelf-dev liblz4-tool libssl-dev libxml2 libxml2-utils
+          lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
+          python3 python3-pip openjdk-21-jdk unzip lz4 pv android-sdk-libsparse-utils
+          lib32z1-dev lib32readline-dev libswitch-perl jq htop tmux"
+    MISSING=""
+    for p in $PKGS; do
+        if dpkg -s "$p" >/dev/null 2>&1; then continue; fi
+        if sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$p" >/dev/null 2>&1; then
+            :
+        else
+            MISSING="$MISSING $p"
+        fi
+    done
+    [ -z "$MISSING" ] && ok "tüm paketler kurulu" || warn "kurulamayanlar:$MISSING  (genelde zararsız)"
+    command -v java >/dev/null && ok "java: $(java -version 2>&1 | head -1)"
+    java -version 2>&1 | grep -q '21\.' || warn "JDK 21 bekleniyor; farklı sürüm derlemeyi bozabilir"
+else
+    warn "apt adımı atlandı (--skip-apt)"
+fi
+sudo sysctl -w fs.inotify.max_user_watches=524288 >/dev/null 2>&1 && ok "inotify limiti"
+
+# ---------------------------------------------------------------------------
+say "3/7  repo launcher"
+if command -v repo >/dev/null; then
+    ok "repo: $(command -v repo)"
+else
+    mkdir -p "$HOME/bin"
+    curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo" \
+        && chmod +x "$HOME/bin/repo" && ok "repo → ~/bin/repo" || die "repo indirilemedi (internet?)"
+fi
+export PATH="$HOME/bin:$PATH"
+grep -q 'HOME/bin' "$HOME/.bashrc" || echo 'export PATH="$HOME/bin:$PATH"' >> "$HOME/.bashrc"
+
+# ---------------------------------------------------------------------------
+say "4/7  ccache"
+export CCACHE_DIR="$HOME/.ccache"
+if command -v ccache >/dev/null; then
+    ccache -M 100G >/dev/null && ok "ccache: $(ccache -s 2>/dev/null | awk '/max cache size/{print $NF; exit}')"
+else
+    warn "ccache yok"
+fi
+grep -q 'CCACHE_DIR' "$HOME/.bashrc" || cat >> "$HOME/.bashrc" <<'EOF'
+export USE_CCACHE=1
+export CCACHE_DIR="$HOME/.ccache"
+export CCACHE_EXEC=/usr/bin/ccache
+export PATH="$HOME/bin:$PATH"
+EOF
+
+# ---------------------------------------------------------------------------
+say "5/7  statik lpmake / lpdump / lpunpack"
+mkdir -p "$HOME/bin"
+for b in lpmake lpdump lpunpack; do
+    [ -x "$HOME/bin/$b" ] && { ok "$b (var)"; continue; }
+    got=0
+    for url in \
+        "https://raw.githubusercontent.com/ravindu644/android-lptools-static-x86_64/main/$b" \
+        "https://raw.githubusercontent.com/Rprop/aosp15_partition_tools/main/linux_glibc_x86_64/$b"; do
+        if curl -fsSL "$url" -o "$HOME/bin/$b" && chmod +x "$HOME/bin/$b" \
+           && "$HOME/bin/$b" --help >/dev/null 2>&1; then
+            ok "$b"; got=1; break
+        fi
+    done
+    [ "$got" = 1 ] || warn "$b indirilemedi — super.img adımı çalışmaz"
+done
+command -v simg2img >/dev/null && ok "simg2img" || warn "simg2img yok (android-sdk-libsparse-utils)"
+
+# ---------------------------------------------------------------------------
+say "6/7  kit deposu"
+if [ -d "$KIT_DIR/.git" ]; then
+    git -C "$KIT_DIR" fetch --depth 1 origin "$KIT_BRANCH" >/dev/null 2>&1 \
+        && git -C "$KIT_DIR" checkout -q FETCH_HEAD && ok "güncellendi: $KIT_DIR"
+else
+    git clone --depth 1 --branch "$KIT_BRANCH" "$KIT_REPO" "$KIT_DIR" \
+        && ok "klonlandı: $KIT_DIR" || die "klon başarısız (dal adı değişmiş olabilir)"
+fi
+git -C "$KIT_DIR" log --oneline -1 | sed 's/^/     /'
+
+# ---------------------------------------------------------------------------
+say "7/7  girdiler"
+mkdir -p "$IN_DIR"
+copy_in() {   # $1 = kaynak (varsa), $2 = hedef adı deseni
+    local src="$1"
+    [ -n "$src" ] || return 0
+    [ -f "$src" ] || { warn "bulunamadı: $src"; return 0; }
+    local dst="$IN_DIR/$(basename "$src")"
+    if [ -f "$dst" ]; then ok "zaten var: $(basename "$dst")"; return 0; fi
+    say "kopyalanıyor: $(basename "$src") ($(du -h "$src" | cut -f1))"
+    cp -f "$src" "$dst" && ok "→ $dst"
+}
+copy_in "$STOCK"
+copy_in "$KERNEL"
+
+if ! ls "$IN_DIR"/*_fac.zip >/dev/null 2>&1; then
+    warn "stok ROM yok: Drive'dan indirip şuraya koy → $IN_DIR/"
+    warn "  InfinityX-A155F/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip  (6,9 GB)"
+fi
+if ! ls "$IN_DIR"/*GKI.tar* >/dev/null 2>&1; then
+    warn "kernel tar yok: Drive'dan indirip şuraya koy → $IN_DIR/  (67 MB)"
+fi
+
+# ---------------------------------------------------------------------------
+cat <<EOF
+
+────────────────────────────────────────────────────────────────
+ hazır. sıradaki komut:
+
+   cd \$HOME && bash $KIT_DIR/scripts/08-wsl-build.sh --all
+
+ (tek tek:  --sync  --unpack  --blobs  --build  --package)
+
+ tahmini süreler (${CPUS} çekirdek / ${RAM_GB} GB RAM):
+   repo sync      40-90 dk
+   stok açma+blob 30-45 dk
+   m bacon        3-6 saat
+   paketleme      25-40 dk
+
+ PC'yi uyutmayın:  powercfg /change standby-timeout-ac 0
+────────────────────────────────────────────────────────────────
+EOF
