@@ -93,6 +93,26 @@ else
     fi
 fi
 
+# ---------------------------------------------------------------------------
+echo "== 7) Colab notebook + bulut araçları"
+python3 - "$ROOT" <<'PYCHK' && ok "notebook JSON + hücre kodu derlenebilir" || bad "notebook bozuk"
+import json, sys, pathlib
+root = pathlib.Path(sys.argv[1])
+nb = json.load(open(root/"cloud/colab/infinityx_a15_build.ipynb"))
+code = [c for c in nb["cells"] if c["cell_type"] == "code"]
+assert len(code) >= 8, "yetersiz hücre"
+for i, c in enumerate(code):
+    # IPython sihirleri (%cd, !cmd) saf Python değil → etkisizleştir
+    lines = [("pass  # magic" if ln.lstrip().startswith(("%", "!")) else ln)
+             for ln in "".join(c["source"]).splitlines()]
+    compile("\n".join(lines), f"cell{i}", "exec")
+print(f"{len(nb['cells'])} hücre, {len(code)} kod hücresi")
+PYCHK
+python3 -m py_compile "$ROOT/cloud/drive-upload.py" "$ROOT/cloud/status-page.py" \
+    && ok "yükleyici + durum paneli derlenir" || bad "python aracı bozuk"
+bash -n "$ROOT/cloud/remote-build.sh" && bash -n "$ROOT/cloud/gen-userdata.sh" \
+    && ok "bulut script sözdizimi" || bad "bulut script sözdizimi"
+
 echo
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
