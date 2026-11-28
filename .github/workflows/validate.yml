@@ -1,0 +1,48 @@
+name: validate
+
+# Her push/PR'da boru hattının kendisini test eder. ROM derlemez (runner küçük).
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python
+        run: python3 --version
+
+      - name: Build tools (lpmake opsiyonel)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lz4 android-sdk-libsparse-utils shellcheck
+
+      - name: Shellcheck (uyarı)
+        continue-on-error: true
+        run: |
+          shellcheck -S warning scripts/*.sh cloud/*.sh recovery/*.sh modules/simfix/*.sh || true
+
+      - name: Selftest
+        run: bash scripts/selftest.sh
+
+      - name: Vendor makefile sayısı
+        run: |
+          python3 scripts/gen-vendor-makefiles.py --out /tmp/v >/dev/null
+          n=$(grep -c '^\s*vendor/samsung/a15/proprietary/' /tmp/v/a15-vendor.mk)
+          echo "blob: $n"
+          test "$n" -eq 2933
+
+      - name: Doküman bağlantıları
+        run: |
+          # README/docs içinde geçen dosya yolları gerçekten var mı?
+          miss=0
+          for f in $(grep -rhoE '(docs|scripts|cloud|recovery|modules|tools)/[A-Za-z0-9_./-]+\.(md|sh|py|json|xml|ipynb)' \
+                       README.md docs/*.md 2>/dev/null | sort -u); do
+            [ -e "$f" ] || { echo "eksik: $f"; miss=$((miss+1)); }
+          done
+          echo "eksik referans: $miss"
+          test "$miss" -eq 0

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TASLAK — VINTF ilanı.
+  Amaç: AOSP CameraService'in `android.hardware.camera.provider` AIDL
+  servisini bulması. Kurulacak yer: /vendor/etc/vintf/manifest/manifest_camera_bridge.xml
+  (Android.bp içindeki `vintf_fragments` ile otomatik kurulur).
+
+  NOT: Aynı anda başka bir `internal/0` örneği ilan edilirse çakışır.
+  Cihazda hangi örneklerin ilan edildiği `probe.sh` çıktısındaki
+  vintf.txt ile doğrulanmalı.
+-->
+<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.camera.provider</name>
+        <version>1</version>
+        <fqname>ICameraProvider/internal/0</fqname>
+    </hal>
+</manifest>

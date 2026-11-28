@@ -1,106 +1,81 @@
-# InfinityX A155F — unofficial bring-up kit
+# InfinityX A155F — bulutta derlenen unofficial ROM
 
-**Hedef cihaz:** Samsung Galaxy A15 4G — `SM-A155F` / `a15` / MediaTek **MT6789**
-(Helio G99) / One UI 15 tabanı (`A155FXXS7CYG4`) / kernel **5.10.226 GKI**
-**ROM:** Project Infinity-X **4.2** (Android **17**), unofficial
-**Çıktı:** Odin ile flash edilebilir **AP tar**
+**Cihaz:** Samsung Galaxy A15 4G — `SM-A155F` / `a15` / MediaTek **MT6789** (Helio G99)
+One UI 15 tabanı (`A155FXXS7CYG4`) / kernel **5.10.226 GKI**
+**ROM:** Project Infinity-X **4.2** (Android **17**) — **kaynaktan derlenir**
+**Derleme yeri:** bulut (PC'de kurulum yok) — `docs/11-CLOUD-BUILD.md`
+**Çıktı:** Odin ile flash edilebilir **AP tar** (Drive'a otomatik yüklenir)
 
-> ⚠️ Önce şu netleşsin: `A155F` bir **Samsung** model kodudur, Infinix değil.
-> Blob listesindeki `lib_SamsungRec`, `vendor.samsung.hardware.camera.provider@4.0`,
-> `com.samsung.android.biometrics.*.apex` ve Odin AP sözleşmesi bunu kanıtlıyor.
-> Tüm isimlendirme buna göre yapıldı (`docs/00-KARARLAR.md` §1).
-
----
-
-## Ne var bu repoda?
-
-| Bileşen | Yol | Durum |
-|---|---|---|
-| Cihaz ağacı (Infinity-X 17) | `device/samsung/a15/` | ✅ yazıldı |
-| Vendor ağacı (2933 blob) | `vendor/samsung/a15/` | ✅ liste + üretilmiş makefile |
-| Blob çıkarma + çapraz denetim | `scripts/02`, `03`, `verify-blobs.py` | ✅ |
-| super.img üretimi (gerçek lp yerleşimi) | `scripts/05-make-super.py` | ✅ |
-| **AP tar paketleyici (Odin)** | `scripts/05-make-ap-tar.py` | ✅ |
-| SIM düşmesi watchdog'u (sistem uygulaması) | `device/samsung/a15/apps/SimGuard/` | ✅ |
-| SIM watchdog (root modülü) | `modules/simfix/` | ✅ |
-| Kamera/biometri köprü tasarımı | `tools/bridge/`, `docs/05` | 📐 tasarım |
-| OrangeFox recovery derleme | `recovery/build-orangefox.sh` | ✅ script |
-| Dokümantasyon (10 belge, TR) | `docs/` | ✅ |
-| Blob'ların kendisi | `vendor/samsung/a15/proprietary/` | ❌ stok ROM'dan çıkarılır |
-| Kernel imajları | `device/samsung/a15/prebuilts/` | ❌ Drive'dan konur |
-
-**Repoda ikili dosya yok** — telif ve boyut nedeniyle. Her ikili, kendi stok
-yazılımınızdan script'lerle üretilir. Bu, yeniden üretilebilirliğin şartı.
+> ⚠️ `A155F` bir **Samsung** model kodudur, Infinix değil (kanıt: `docs/00` §1).
+>
+> ❌ **GSI yolu ROM üretmek için kullanılmaz.** Drive'daki GSI imajı yalnızca
+> teşhis/kıyas içindir. ROM: `repo init … -b 17` → `lunch infinity_a15-userdebug`
+> → `m bacon`.
 
 ---
 
-## Hızlı başlangıç — Yol A (GSI + stok vendor → AP tar)
+## Tek komut (bulut, PC'de hiçbir şey kurmadan)
 
 ```bash
-source scripts/env.sh
-
-bash scripts/00-fetch-gsi.sh          # Infinity-X 4.2 GSI (sha256 pinli)
-bash scripts/02-unpack-stock.sh       # stok ROM -> super -> parçalar
-sudo -E bash scripts/03-extract-blobs.sh
-
-python3 scripts/05-make-super.py --parts .work/stock/parts \
-  --gsi .work/gsi/Infinity-X-4.2-GSI_treble_arm64-ab-GAPPS-Official-20261120.img \
-  --out .work/images/super.img
-
-# boot/vendor_boot/dtbo: Drive'daki kernel paketi veya stok AP
-mkdir -p .work/images
-cp .work/kernel/boot.img .work/kernel/vendor_boot.img .work/stock/images/dtbo.img .work/images/
-
-python3 scripts/05-make-ap-tar.py --images .work/images \
-  --stock-ap .work/stock/ap/AP_A155FXXS7CYG4_..._OS15.tar \
-  --userdata .work/stock/parts/userdata.img \
-  --out .out/AP_SM-A155F_InfinityX-infinityx-A17_bakasu_A155FXXS7CYG4.tar
+export HCLOUD_TOKEN=...        # console.hetzner.cloud → API token
+export RCLONE_REMOTE=gdrive:   # rclone remote
+export DRIVE_PATH=infinityX-A155F
+bash cloud/provision-hetzner.sh
 ```
 
-Sonra: `docs/08-AP-TAR-ODIN.md` §4 (paket doğrulama) → §5 (Odin).
+Sunucu (32 vCPU / 128 GB / 600 GB, ≈0,65 €/saat) açılır →
+`repo sync` → kernel (Drive) → stok ROM'dan 2933 blob → `m bacon` →
+`super.img` → **AP tar** → Drive → sunucu silinir. Süre ≈ 4 saat, maliyet ≈ 2,6 €.
 
-## Hızlı başlangıç — Yol B (kaynaktan)
+Alternatifler: Colab notebook (paketleme/doğrulama), GitHub Actions
+(`validate.yml` ücretsiz doğrulama, `cloud-build.yml` self-hosted tam derleme).
+Karşılaştırma: `cloud/README.md`.
+
+---
+
+## Kalan işler — kullanıcının verdiği ölçüm(ler)le
+
+| İş | Durum | Nerede |
+|---|---|---|
+| **SIM 6 saat düşmesi** | ✅ çözüm hazır: `SimGuard` (radyo watchdog) + root modülü | `device/samsung/a15/apps/SimGuard/`, `modules/simfix/` |
+| SIM hattı / RIL | ✅ GSI'da çalıştı (ölçüm) → kaynak derlemede de beklenir | `docs/04` §0 |
+| Parmak izi | ✅ GSI'da çalıştı (ölçüm) | `docs/04` §4 |
+| **Kamera** | 🔴 **olmazsa olmaz** — köprü şart | `tools/bridge/camera/` |
+| **RAW / Camera2** | 🔴 köprüde metadata çevirisiyle açılır (HAL destekliyorsa) | `docs/05` §3-4 |
+| Samsung Camera APK'sı | ⛔ ROM'a gömülmez (One UI framework'ü) | `docs/05` |
+| Recovery | ✅ karar: OrangeFox (TWRP 12.1) | `docs/06`, `recovery/` |
+| AP tar / Odin | ✅ paketleyici + audit hazır | `scripts/05-make-ap-tar.py`, `docs/08` |
+
+### Kamera için ilk komut (cihaz bağlıyken)
 
 ```bash
-bash scripts/01-sync.sh               # Infinity-X 17 manifest + local manifest
-bash scripts/04-build-rom.sh          # lunch infinity_a15-userdebug && m bacon
+bash tools/bridge/camera/probe.sh --open
+python3 tools/bridge/camera/analyze.py .work/reports/camera-probe-*
 ```
 
----
-
-## Kararlar (özet)
-
-| Konu | Karar | Gerekçe |
-|---|---|---|
-| Cihaz | Samsung SM-A155F / a15 / MT6789 | blob + Odin kanıtı |
-| Strateji | Yol A birincil, Yol B paralel | A bugün flash edilebilir, B gerçek ROM |
-| **Samsung Camera** | **v1'de yok** — GCam/Aperture | One UI framework'ü olmadan imkânsız (`docs/05`) |
-| **RAW/GCam** | HAL ilan ediyorsa açılır; ölçüm zorunlu | `scripts/camera-caps.sh` |
-| **Recovery** | **OrangeFox** (TWRP 12.1) + ROM'da AOSP recovery | Samsung MTK'da fastboot yok, zip flash gerekli |
-| Bloblar | 2933 dosyanın **tamamı** | seçici taşıma zinciri kırar |
-| Veri | varsayılan **temiz kurulum** | FBE anahtar uyuşmazlığı |
-| Paket | plain tar, md5 söküğü yok, sha256 ayrı | Drive'daki çalışan format |
-
-### Dürüst uyarı: en yüksek iki risk
-
-1. **RIL/telefon:** vendor yalnız `vendor.samsung.hardware.radio@2.x` sunuyor;
-   AOSP `android.hardware.radio` arar. Kamera/biyometride olduğu gibi burada da
-   köprü gerekebilir. Ölçüm: `scripts/06-device-check.sh --full`
-   → `dumpsys telephony.registry`. Çalışmıyorsa yedek plan One UI debloat.
-2. **Kamera/biyometri:** arayüz uyuşmazlığı. Köprü projesi: `tools/bridge/camera/`.
-
-Bu iki maddeyi "çalışıyor" diye sunmak yanlış olur; **ölçülene kadar
-"bilinmiyor"** kabul ediyoruz (`docs/09-TEST-PLANI.md`).
+`analyze.py` planı söyler: `no-bridge-needed` / `select-standard-provider` /
+`write-bridge` / `collect-more`. Köprü iskeleti (VINTF, init, sepolicy,
+`Android.bp`) `tools/bridge/camera/` altında hazır.
 
 ---
 
-## İlk build'i almadan önce sizden gerekenler
+## Repo içeriği
 
-1. **Stok ROM** (`SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip`) → `scripts/02`.
-2. **Kernel paketi** (`stock_optimized_5.10.226_..._GKI.tar`) → `prebuilts/`.
-3. `lpdump`/`lpunpack`/`lpmake` araçları (`tools/README.md`).
-4. Cihazda **bootloader kilidi açık** + `KG State: Checking` (bekleme bitmiş).
-5. Cihazda USB hata ayıklama (ilk boot doğrulaması için).
+| Yol | Ne |
+|---|---|
+| `device/samsung/a15/` | Infinity-X 17 cihaz ağacı (gerçek lpdump boyutlarıyla) |
+| `vendor/samsung/a15/` | `proprietary-files.txt` (2933 blob) + üretilmiş `a15-vendor.mk` |
+| `cloud/` | Hetzner provision + `cloud-init` + `remote-build.sh` + Colab notebook |
+| `.github/workflows/` | `validate.yml` (ücretsiz), `cloud-build.yml` (self-hosted) |
+| `scripts/` | sync, stok ROM açma, blob çıkarma, super, **AP tar**, cihaz doğrulama, selftest |
+| `tools/bridge/camera/` | kamera köprüsü: probe, analiz, taslaklar |
+| `recovery/` | OrangeFox derleme + Odin tar + vbmeta |
+| `modules/` | `simfix` (root), `samsung-camera-port` (deneysel) |
+| `docs/` | 12 belge (TR) |
+
+Repoda **ikili dosya yoktur** (telif + boyut): blob'lar stok ROM'dan,
+kernel Drive'dan, imajlar derlemeden gelir. Boru hattının kendisi
+`bash scripts/selftest.sh` ile cihaz olmadan test edilir (CI'da her push'ta).
 
 ---
 
@@ -108,19 +83,20 @@ Bu iki maddeyi "çalışıyor" diye sunmak yanlış olur; **ölçülene kadar
 
 | Belge | İçerik |
 |---|---|
-| `docs/00-KARARLAR.md` | mimari kararlar + kanıtlar |
+| `docs/00-KARARLAR.md` | kararlar + kanıtlar (kaynak derleme, GSI değil) |
 | `docs/01-KAYNAK-SYNC.md` | Infinity-X 17 kaynağı, local manifest |
-| `docs/02-STOK-ROM-BLOB.md` | fac.zip → AP → super → blob |
-| `docs/03-CROSSCHECK-RAPORU.md` | 2933 blob'un çapraz denetimi |
-| `docs/04-OZELLIKLER-VE-YAMALAR.md` | SIM/VoLTE/BT/WiFi/stabilite |
-| `docs/05-SAMSUNG-KAMERA.md` | Samsung Camera + RAW fizibilitesi |
-| `docs/06-RECOVERY.md` | OrangeFox kararı ve derlemesi |
-| `docs/07-BUILD.md` | kaynak derleme, bölüm boyutları |
-| `docs/08-AP-TAR-ODIN.md` | AP tar + Odin + hata kalıpları |
+| `docs/02-STOK-ROM-BLOB.md` | fac.zip → AP → super → 2933 blob |
+| `docs/03-CROSSCHECK-RAPORU.md` | listenin çapraz denetimi |
+| `docs/04-OZELLIKLER-VE-YAMALAR.md` | SIM/VoLTE/BT/WiFi/stabilite + ölçüm tablosu |
+| `docs/05-SAMSUNG-KAMERA.md` | kamera + RAW iş listesi (köprü) |
+| `docs/06-RECOVERY.md` | OrangeFox |
+| `docs/07-BUILD.md` | derleme, bölüm boyutları, hatalar |
+| `docs/08-AP-TAR-ODIN.md` | AP tar sözleşmesi + Odin |
 | `docs/09-TEST-PLANI.md` | kabul kriterleri |
 | `docs/10-RISK-VE-GERI-DONUS.md` | tuğla senaryoları, rollback |
+| `docs/11-CLOUD-BUILD.md` | bulut derleme (Hetzner/Colab/GHA) |
 
 ## Lisans
 
 Kod: Apache-2.0. Blob'lar ve Samsung imajları kendi sahiplerinin lisansına
-tabidir; bu repo onları **içermez**, yalnızca çıkarma araçlarını sağlar.
+tabidir; repo onları içermez, yalnızca çıkarma araçlarını sağlar.

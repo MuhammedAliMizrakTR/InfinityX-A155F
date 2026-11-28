@@ -1,9 +1,19 @@
 # 05 — Samsung Camera + RAW/GCam: fizibilite raporu
 
-> Kısa cevap: **"Samsung Camera uygulamasını ROM'a kopyalamak" çalışmaz.**
-> Kamera, Samsung'un kendi HAL'i ve One UI framework'ü olmadan hiç açılmaz;
-> RAW ise ancak HAL ilan ediyorsa açılır. Aşağıda kanıt, alternatifler ve
-> gerçekçi yol haritası var.
+> **Durum (2026-11-28):** Kamera **olmazsa olmaz**. Bu belge artık bir
+> "fizibilite" değil, **yapılacak iş listesi**dir.
+>
+> Ölçüm: GSI üzerinde SIM + parmak izi çalıştı, **kamera çalışmadı** →
+> `android.hardware.camera.provider` arayüzü vendor'da yok, köprü **şart**.
+>
+> İki ayrı iş var; karıştırılmasın:
+> 1. **Kamera çalışsın** → `tools/bridge/camera/` köprüsü (C0→C5). Bu, ROM'un
+>    kendi işi ve yapılacak.
+> 2. **Samsung Camera APK'sı** → One UI framework'ü olmadan çalışmaz, bu
+>    yüzden ROM'a gömülmez. Kamera *kalitesi* köprüyle gelir, APK ile değil.
+>
+> RAW: köprü metadata çevirisini biz yaptığımız için, Samsung HAL'i RAW
+> üretiyorsa **köprüde ilan edilir** ve GCam DNG alır.
 
 ---
 
@@ -71,16 +81,24 @@ bash scripts/camera-caps.sh
 bayrağıdır; MTK HAL'lerinin bir kısmı bu property'yi okur, çoğu okumaz.
 Bu yüzden "RAW açıldı" raporu **yalnızca** DNG çıktısıyla verilir.
 
-## 4. Karar: v1 kamera planı
+## 4. Karar: kamera **çalışacak** — sıra
 
-1. **Aperture** (AOSP/Infinity-X kamera uygulaması) — sistem kamerası.
-2. **GCam/BSG portu** — kullanıcı kurar; `Camera2 API` seviyesi LIMITED ise
-   yalnızca temel modlar. Config: `docs/09-TEST-PLANI.md` §Kamera.
-3. Samsung Camera: **yalnızca opsiyonel, deneysel Magisk modülü** olarak
-   `modules/samsung-camera-port/` (uyarılı, desteklenmez).
-4. Köprü (M2) tamamlanınca "Samsung kamera deneyimi" yerine **"Samsung
-   kamera kalitesi"** hedeflenir: MTK 3A/HDR kütüphaneleri zaten vendor'da,
-   köprü bunları AOSP camera2 akışına bağlar.
+| # | İş | Çıktı | Durum |
+|---|---|---|---|
+| 1 | `probe.sh --open` + `analyze.py` | hangi arayüz, kaç kamera, RAW var mı | ⏳ cihaz verisi bekliyor |
+| 2 | `analyze.py` planı `write-bridge` derse C1: `camprobe` | Samsung sağlayıcısından kamera listesi | sırada |
+| 3 | C2: `ICameraProvider` + VINTF | `lshal`/`dumpsys media.camera` köprüyü görür | sırada |
+| 4 | C3: preview (YUV) | Aperture'da canlı görüntü | sırada |
+| 5 | C4: JPEG + 3A | fotoğraf | sırada |
+| 6 | C4b: **RAW** (HAL destekliyorsa) | DNG | sırada |
+| 7 | C5: video | 1080p30 | sırada |
+
+Uygulama tarafı: **Aperture** sistem kamerası; GCam/BSG kullanıcı tarafından
+kurulur (RAW varsa `Camera2 API` seviyesi FULL/LIMITED olur).
+
+Samsung Camera APK'sı: **yalnızca opsiyonel, deneysel Magisk modülü**
+(`modules/samsung-camera-port/`, uyarılı, desteklenmez). Kamera *deneyimi*
+değil, kamera *kalitesi* hedeflenir — bunun yolu köprü.
 
 ## 5. Köprü projesi (M2) — gerçekçi plan
 

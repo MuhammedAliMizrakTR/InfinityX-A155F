@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# TASLAK — köprü servisi SELinux politikası.
+# .te.txt uzantılı: derlemeye GİRMEZ. C2 aşamasında gerçek `avc` ihlalleri
+# görüldükten sonra `camera_bridge.te` olarak yeniden adlandırılıp
+# device/samsung/a15/sepolicy/vendor/ altına konur.
+#
+# İlkeler: en dar kural. permissive YOK.
+
+type camera_bridge, domain;
+type camera_bridge_exec, exec_type, vendor_file_type, file_type;
+
+init_daemon_domain(camera_bridge)
+
+# Kamera HAL'i olarak davran (servis kaydı + istemci bulma)
+hal_server_domain(camera_bridge, hal_camera)
+allow camera_bridge hal_camera_default:service_manager find;
+allow camera_bridge cameraserver:fd use;
+
+# Vendor servisleriyle konuş (Samsung sağlayıcısı)
+allow camera_bridge vendor_samsung_camera_provider:service_manager find;
+binder_call(camera_bridge, hal_camera_default)
+binder_call(camera_bridge, cameraserver)
+
+# Grafik buffer'ları (preview stream için)
+allow camera_bridge graphics_device:chr_file rw_file_perms;
+allow camera_bridge gpu_device:chr_file rw_file_perms;
+allow camera_bridge ion_device:chr_file rw_file_perms;
+
+# Log
+allow camera_bridge self:process { setsched signal };

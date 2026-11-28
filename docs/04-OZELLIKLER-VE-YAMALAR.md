@@ -16,9 +16,9 @@ AOSP/Infinity-X framework'ünün aradığı arayüzlerle karşılaştırma:
 | Wi-Fi | `vendor.samsung.hardware.wifi@2.0` **+** standart `wifi` AIDL | standart | ⚠️ ölçülmeli |
 | Bluetooth | `android.hardware.bluetooth@1.1` (standart) | aynı | ✅ |
 | GNSS | `vendor.samsung.hardware.gnss@2.0` | `android.hardware.gnss` | ⚠️ |
-| **RIL / telefon** | `vendor.samsung.hardware.radio@2.0/2.1/2.2` + `bridge` | `android.hardware.radio` | ❗**en yüksek risk** |
-| **Kamera** | `vendor.samsung.hardware.camera.provider@4.0` + `unihal` APEX | `android.hardware.camera.provider` | ❗**köprü gerekir** |
-| **Parmak izi** | `vendor.samsung.hardware.biometrics.fingerprint@3.0` | `android.hardware.biometrics.fingerprint` | ❗**köprü gerekir** |
+| **RIL / telefon** | `vendor.samsung.hardware.radio@2.0/2.1/2.2` + `bridge` | `android.hardware.radio` | ✅ **GSI'da SIM hattı görüldü** (kullanıcı ölçümü) |
+| **Kamera** | `vendor.samsung.hardware.camera.provider@4.0` + `unihal` APEX | `android.hardware.camera.provider` | ❗**GSI'da çalışmadı → köprü şart** |
+| **Parmak izi** | `vendor.samsung.hardware.biometrics.fingerprint@3.0` | `android.hardware.biometrics.fingerprint` | ✅ **GSI'da çalıştı** (kullanıcı ölçümü) |
 | **Yüz** | `vendor.samsung.hardware.biometrics.face` (NDK) | `android.hardware.biometrics.face` | ❗**köprü gerekir** |
 | NFC | `android.hardware.nfc` (standart) + Samsung ESE | aynı | ⚠️ |
 | IMS/VoLTE | MTK `libipsec_ims_shr` + One UI IMS APK'sı | `ImsService` (ROM tarafı) | ⚠️ APK portu gerekir |
@@ -29,7 +29,11 @@ AOSP/Infinity-X framework'ünün aradığı arayüzlerle karşılaştırma:
 
 ---
 
-## 1. SIM düşmesi (≈6 saat sonra "şebeke yok")
+## 1. SIM düşmesi (≈6 saat sonra "şebeke yok") — **kalan tek telefon işi**
+
+> Durum: SIM hattı GSI'da görülüyor ⇒ RIL çalışıyor. Yani telefon tarafında
+> eksik olan **yalnızca** 6 saatlik düşmeye karşı koruma. Aşağıdaki SimGuard
+> bunu kapatır; ek bir yama gerekmez.
 
 **Belirti:** Stok One UI'da bile, cihaz 5-6 saat sonra şebekeyi kaybediyor;
 uçak modunu aç/kapa düzeltiyor. (Aynı sorun birçok MT6789 Samsung'da raporlu.)

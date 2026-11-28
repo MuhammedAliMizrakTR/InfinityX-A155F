@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// TASLAK — köprü servisi derleme tanımı.
+// Bu dosya AOSP ağacına `hardware/infinityx/a15-bridge/camera/Android.bp`
+// olarak kopyalanır; adı `.sketch` çünkü arayüz başlıkları cihazdan
+// toplandıktan sonra kesinleşecek (bkz. probe.sh / analyze.py).
+//
+// C0 aşaması tamamlanınca: Android.bp olarak yeniden adlandır.
+
+cc_defaults {
+    name: "camprovider_bridge_defaults",
+    vendor: true,
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wno-unused-parameter",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "liblog",
+        "libutils",
+        "libcutils",
+        "libhardware",
+        "libcamera_metadata",
+        "android.hardware.camera.provider-V1-ndk",
+        "android.hardware.camera.device-V1-ndk",
+        "android.hardware.camera.metadata-V1-ndk",
+    ],
+}
+
+cc_binary {
+    name: "camprovider_bridge",
+    defaults: ["camprovider_bridge_defaults"],
+    relative_install_path: "hw",
+    init_rc: ["camprovider_bridge.rc"],
+    vintf_fragments: ["manifest_camera_bridge.xml"],
+    srcs: [
+        "src/main.cpp",
+        "src/provider.cpp",
+        "src/device.cpp",
+        "src/session.cpp",
+        "src/metadata.cpp",
+        "src/samsung_client.cpp",
+    ],
+}
+
+// Cihaz verisi toplama aracı (C0) — vendor'a kurulur, root ile çalışır.
+cc_binary {
+    name: "camprobe",
+    defaults: ["camprovider_bridge_defaults"],
+    vendor: true,
+    srcs: ["src/probe_main.cpp"],
+}

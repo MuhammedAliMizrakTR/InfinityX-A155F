@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# TASLAK — init servisi. AOSP ağacında Android.bp `init_rc` ile kurulur.
+service camprovider_bridge /vendor/bin/hw/camprovider_bridge
+    class hal
+    user cameraserver
+    group camera
+    ioprio rt 4
+    # SELinux domain'i: sepolicy/camera_bridge.te.txt

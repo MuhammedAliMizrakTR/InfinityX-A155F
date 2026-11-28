@@ -1,80 +1,75 @@
-# camera bridge — `android.hardware.camera.provider` ↔ Samsung `provider@4.0`
+# camera bridge — kamera "olmazsa olmaz" işinin merkezi
 
-Bu klasör **tasarım** içindir; kod henüz yok. Amaç: AOSP `CameraService`'in
-kamerayı görebilmesi için standart bir sağlayıcı servisi yazmak.
+Durum: **C0 hazırlığı** (veri toplama). Kod iskeleti + taslak dosyalar burada.
 
-## Problem özeti
+| Dosya | Ne |
+|---|---|
+| `probe.sh` | Cihazdan **tüm** kamera verisini toplar (servisler, VINTF, dumpsys, APEX, binary strings, logcat) |
+| `analyze.py` | Probe çıktısını yorumlar → `bridge-config.json` + `ANALYSIS.md` + **plan** |
+| `Android.bp.sketch` | Köprü servisinin derleme tanımı (taslak) |
+| `manifest_camera_bridge.xml.sketch` | VINTF ilanı (AIDL `ICameraProvider/internal/0`) |
+| `camprovider_bridge.rc.sketch` | init servisi |
+| `sepolicy/camera_bridge.te.txt` | SELinux taslağı |
+| `src/probe_main.cpp` | Cihaz içi probe (C0) — vendor'a `camprobe` olarak kurulur |
 
-```
-AOSP CameraService
-  arar:  android.hardware.camera.provider.ICameraProvider/internal/0   (AIDL)
-         veya android.hardware.camera.provider@2.4::ICameraProvider   (HIDL)
+## İlk komut (cihaz bağlıyken)
 
-Vendor sunar:
-         vendor.samsung.hardware.camera.provider@4.0::ICameraProvider (Samsung AIDL/HIDL)
-         vendor.samsung.hardware.camera.device@5.0
-```
-
-Arayüzler farklı → kamera "yok" görünür.
-
-## Tasarım
-
-```
-frameworks/av CameraService
-        │ AIDL ICameraProvider (stable V1)
-        ▼
-camprovider_bridge  (yeni servis, /vendor/bin/hw)
-        │ Samsung IFace (vendor lib'leri doğrudan bağlanır:
-        │  vendor.samsung.hardware.camera.provider@4.0.so)
-        ▼
-stok servis (dokunulmaz)
+```bash
+bash tools/bridge/camera/probe.sh --open      # kamera aç + log topla
+python3 tools/bridge/camera/analyze.py .work/reports/camera-probe-*
 ```
 
-### Dosya planı
+`analyze.py` üç plandan birini seçer:
 
-```
-Android.bp
-camprovider_bridge.xml          # VINTF ilanı (AIDL, internal/0)
-src/main.cpp                    # servis kaydı, ICameraProvider
-src/provider.cpp                # getCameraIdList / getCameraDevice
-src/device.cpp                  # ICameraDevice: open/close, configureStreams
-src/session.cpp                 # ICameraDeviceSession: processCaptureRequest
-src/metadata.cpp                # Samsung <-> AOSP metadata çevirisi (EN ZOR)
-src/buffer.cpp                  # gralloc/ION buffer köprüsü
-sepolicy/                       # hal_camera_bridge domain
-```
-
-### Zorunlu bilgi (cihazdan toplanacak)
-
-`scripts/camera-caps.sh` + `lshal --types=camera` çıktısı:
-
-1. Samsung sağlayıcısının **tam** arayüz adı ve sürümü
-2. `getCameraIdList()` sonucu (kaç fiziksel kamera, hangi ID'ler)
-3. Samsung `CameraMetadata` anahtar uzayı (vendor tag'ler)
-4. Stream konfigürasyonları (YUV/RAW/JPEG formatları, çözünürlükler)
-5. Buffer kullanımı (gralloc usage bitleri)
-
-Bunlar olmadan yazılan köprü tahmin üzerine kurulur.
-
-### Aşamalar
-
-| Aşama | Çıktı | Süre |
+| Plan | Anlam | Sonraki iş |
 |---|---|---|
-| C0 | Samsung sağlayıcısına bağlanıp kamera listesini okuyan CLI | 2-3 gün |
-| C1 | `ICameraProvider` iskeleti + VINTF ilanı (`lshal` görür) | 1 hafta |
-| C2 | `open()` + preview stream (YUV) → Aperture'da görüntü | 2-3 hafta |
-| C3 | JPEG capture, 3A (AF/AE/AWB) | 2 hafta |
-| C4 | RAW (varsa) → GCam | 1-2 hafta |
-| C5 | Video/60fps/ön-arka eşzamanlı | 1-2 hafta |
+| `no-bridge-needed` | AOSP kamerayı görüyor | RAW ilanı + GCam yapılandırması (C4) |
+| `select-standard-provider` | Standart provider var ama bağlanmıyor | `logcat`/SELinux/APEX incelemesi (1-2 gün) |
+| `write-bridge` | Yalnız Samsung sağlayıcısı var | C1→C5 köprü projesi |
+| `collect-more` | Probe eksik | `lshal`, `service list` doğrula |
 
-### Neden bu, "APK kopyalamaktan" iyi?
+## Neden bu?
 
-Çünkü Samsung kamera *donanım* yığını (MTK isphal + Samsung 3A tuning)
-vendor'da **duruyor** ve sağlam. Sorun yalnızca arayüz. Köprü yazıldığında
-AOSP kamera uygulamaları bu kaliteyi kullanabilir.
+AOSP `CameraService` yalnız şu iki arayüzü arar:
 
-### Referanslar
+```
+android.hardware.camera.provider.ICameraProvider/internal/0     (AIDL)
+android.hardware.camera.provider@2.4::ICameraProvider            (HIDL)
+```
 
-- `hardware/interfaces/camera/provider/aidl/`
-- `frameworks/av/services/camera/libcameraservice/`
-- LineageOS `hardware/samsung` (Samsung HAL sarmalayıcı örnekleri)
+Vendor'da (blob listesinden):
+
+```
+vendor.samsung.hardware.camera.provider@4.0-service_64
+vendor.samsung.hardware.camera.device@5.0-impl.so
+vendor/lib64/hw/camera.unihal.default.so
+vendor/apex/com.samsung.android.camera.unihal.signed.apex
+```
+
+Arayüzler farklı → kamera görünmez. Köprü, aradaki çevirici.
+
+## Aşamalar ve çıktılar
+
+| Aşama | Çıktı | Süre | Bloke eden |
+|---|---|---|---|
+| **C0** | `probe` verisi + `bridge-config.json` | 1 gün | cihaz erişimi |
+| **C1** | `camprobe` (vendor aracı) Samsung sağlayıcısına bağlanıp kamera listesini yazdırır | 2-3 gün | C0 |
+| **C2** | `ICameraProvider` iskeleti + VINTF; `lshal`/`dumpsys` köprüyü görür | 1 hafta | C1 |
+| **C3** | `open()` + YUV preview → Aperture'da canlı görüntü | 2-3 hafta | C2 |
+| **C4** | JPEG capture + 3A (AF/AE/AWB) + **RAW** | 2 hafta | C3 |
+| **C5** | Video, ön/arka eşzamanlı, 60 fps | 1-2 hafta | C4 |
+
+## RAW/Camera2 aktivasyonu — net kural
+
+1. RAW, `android.request.availableCapabilities` içindeki **RAW (3)** bitidir.
+2. Bu bit **HAL'in static metadata'sından** gelir; framework'te "aç" düğmesi yok.
+3. Köprü yazılınca metadata çevirisi bizim elimizde olur:
+   Samsung metadata'sında RAW varsa → köprüde ilan edilir → GCam DNG alır.
+   Yoksa → **yalan söylenmez**; GCam'in RAW'sız modları kullanılır.
+4. `props/props.mk` içindeki `persist.vendor.camera.raw.enable=1` yalnızca
+   deneme bayrağıdır; başarı **DNG dosyası** ile kanıtlanır.
+
+## Probe verisi olmadan yazılan köprü
+
+Tahmin üzerine kurulur ve çalışmaz. Bu yüzden C0, projenin **ilk** adımı:
+`probe.sh` çıktısını Drive'a yükleyin, `analyze.py` planı söylesin.

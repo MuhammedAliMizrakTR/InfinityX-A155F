@@ -1,0 +1,95 @@
+#cloud-config
+# SPDX-License-Identifier: Apache-2.0
+# envsubst ile doldurulur (cloud/provision-hetzner.sh). Token düz metin YOKTUR;
+# rclone config base64 olarak geçer ve dosyaya 600 izniyle yazılır.
+
+package_update: true
+package_upgrade: false
+
+packages:
+  - git
+  - curl
+  - wget
+  - unzip
+  - zip
+  - lz4
+  - zstd
+  - python3
+  - python3-pip
+  - ccache
+  - rsync
+  - ack
+  - libncurses5
+  - libssl-dev
+  - bc
+  - bison
+  - flex
+  - g++-multilib
+  - gcc-multilib
+  - gnupg
+  - gperf
+  - imagemagick
+  - lib32readline-dev
+  - lib32z1-dev
+  - libc6-dev-i386
+  - libgl1-mesa-dev
+  - libssl-dev
+  - libx11-dev
+  - libxml2-utils
+  - lzop
+  - openjdk-21-jdk
+  - pngcrush
+  - schedtool
+  - squashfs-tools
+  - xsltproc
+  - zip
+  - zlib1g-dev
+  - android-sdk-libsparse-utils
+  - gettext
+  - htop
+
+write_files:
+  - path: /root/build.env
+    permissions: "0600"
+    content: |
+      REPO_URL=${REPO_URL}
+      BRANCH=${BRANCH}
+      DRIVE_PATH=${DRIVE_PATH}
+      DRIVE_BUILD_DIR=${DRIVE_BUILD_DIR}
+      KERNEL_DRIVE_FILE=${KERNEL_DRIVE_FILE}
+      STOCK_DRIVE_FILE=${STOCK_DRIVE_FILE}
+      RCLONE_REMOTE=${RCLONE_REMOTE}
+      RCLONE_CONF_B64=${RCLONE_CONF_B64}
+      KIT_DIR=/root/kit
+      SRC_DIR=/root/infinity-x
+      LOG=/root/build.log
+
+  - path: /etc/systemd/system/a15-build.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=A155F Infinity-X 17 cloud build
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/bash -lc '/root/kit/cloud/remote-build.sh'
+      StandardOutput=journal
+      StandardError=journal
+      TimeoutStartSec=43200
+      RemainAfterExit=yes
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - [ bash, -lc, "echo 'bootstrap: klonlaniyor' > /root/STATUS" ]
+  - [ bash, -lc, "mkdir -p /root/.config/rclone && base64 -d <<< \"$(grep RCLONE_CONF_B64 /root/build.env | cut -d= -f2-)\" > /root/.config/rclone/rclone.conf && chmod 600 /root/.config/rclone/rclone.conf" ]
+  - [ bash, -lc, "source /root/build.env && git clone --depth=1 --branch \"$BRANCH\" \"$REPO_URL\" /root/kit || git clone --depth=1 \"$REPO_URL\" /root/kit" ]
+  - [ bash, -lc, "curl -s https://storage.googleapis.com/git-repo-downloads/repo > /usr/local/bin/repo && chmod +x /usr/local/bin/repo" ]
+  - [ bash, -lc, "ccache -M 100G || true" ]
+  - [ bash, -lc, "systemctl daemon-reload && systemctl enable --now a15-build.service" ]
+  - [ bash, -lc, "echo 'build basladi: journalctl -u a15-build -f' >> /root/STATUS" ]
+
+final_message: "cloud-init bitti. Derleme: journalctl -u a15-build -f"

@@ -1,8 +1,8 @@
 {
   "schema": "infinityx-a155f.inputs/1",
-  "subject": "SM-A155F / a15 — Infinity-X 4.2 (Android 17) bring-up",
+  "subject": "SM-A155F / a15 — Infinity-X 4.2 (Android 17) KAYNAKTAN derleme (GSI yok)",
   "pinned_at": "2026-11-28",
-  "note": "Bu dosya, build'in okuduğu her dış girdiyi ve cihazdan okunan sabitleri pinler. Eksik pin ya da boyut/hash farkı build'i durdurur.",
+  "note": "Bu dosya build'in okudugu her dis girdiyi ve cihazdan okunan sabitleri pinler. ROM kaynaktan derlenir; GSI yalnizca teshis icin saklanir.",
   "device": {
     "model": "SM-A155F",
     "codename": "a15",
@@ -31,12 +31,12 @@
   },
   "inputs": [
     {
-      "role": "rom-donor-gsi",
+      "role": "diagnostic-only-gsi",
       "name": "Infinity-X-4.2-GSI_treble_arm64-ab-GAPPS-Official-20261120.img.xz",
       "url": "https://github.com/Doze-off/ProjectInfinity-X_gsi/releases/download/2026-11-20/Infinity-X-4.2-GSI_treble_arm64-ab-GAPPS-Official-20261120.img.xz",
       "size": 1739656336,
       "sha256": "85eb62ed88dbe703587ce946d8b2d46bb67e214599694586b4b63e34bf88c6ef",
-      "use": "system.logical partition (Yol A)"
+      "use": "ROM olarak KULLANILMAZ. Yalnizca kiyas/teshis: hangi ozellik vendor'dan, hangi ozellik ROM'dan geliyor. (Olcum: GSI'da SIM+parmak izi calisti, kamera calismadi.)"
     },
     {
       "role": "stock-firmware",
@@ -62,12 +62,35 @@
     "manifest": "https://github.com/ProjectInfinity-X/manifest",
     "branch": "17",
     "version": "4.2",
-    "lunch": "infinity_a15-userdebug"
+    "lunch": "infinity_a15-userdebug",
+    "strategy": "source-build",
+    "no_gsi": true
   },
   "verification": {
     "blob_check": "python3 scripts/verify-blobs.py --stock .work/stock/mnt",
     "ap_audit": "05-make-ap-tar.py çıktısındaki .audit.txt -> VERDICT: clean",
     "device": "bash scripts/06-device-check.sh --full",
-    "camera": "bash scripts/camera-caps.sh"
+    "camera": "bash scripts/camera-caps.sh",
+    "camera_probe": "bash tools/bridge/camera/probe.sh --open && python3 tools/bridge/camera/analyze.py <dir>"
+  },
+  "cloud": {
+    "primary": "hetzner-ccx53 (32 vCPU / 128 GB / 600 GB)",
+    "script": "cloud/provision-hetzner.sh",
+    "build_script": "cloud/remote-build.sh",
+    "notebook": "cloud/colab/infinityx_a15_build.ipynb",
+    "ci": [
+      ".github/workflows/validate.yml",
+      ".github/workflows/cloud-build.yml"
+    ]
+  },
+  "measured": {
+    "date": "2026-11-28",
+    "by": "kullanici (GSI uzerinde)",
+    "results": {
+      "sim": "calisiyor (hat goruluyor)",
+      "fingerprint": "calisiyor",
+      "camera": "calismiyor -> android.hardware.camera.provider yok, koprü sart"
+    },
+    "implication": "RIL ve biyometri riski dustu; kamera koprü projesinin onceligi artti."
   }
 }

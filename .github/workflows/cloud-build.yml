@@ -1,0 +1,72 @@
+name: cloud-build
+
+# Tam ROM derlemesi. GitHub'ın hosted runner'ı yetmez (14 GB RAM / 70 GB disk).
+# Bu yüzden ya self-hosted runner (kendi bulut VM'iniz) ya da
+# cloud/provision-hetzner.sh kullanın.
+#
+# Self-hosted runner kurulumu (bulut VM'inde):
+#   GitHub repo -> Settings -> Actions -> Runners -> New self-hosted runner
+#   ./config.sh --labels a15-builder,aosp
+#
+# Gerekli secret: RCLONE_CONF_B64 (rclone.conf'un base64'ü)
+# Gerekli variable: DRIVE_PATH (örn. infinityX-A155F)
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: "Paralel iş sayısı"
+        default: "16"
+        required: false
+      with_gapps:
+        description: "GApps dahil (true/false)"
+        default: "false"
+        required: false
+
+concurrency:
+  group: cloud-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: [self-hosted, a15-builder]
+    timeout-minutes: 720
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ortam
+        run: |
+          mkdir -p ~/.config/rclone
+          echo "${{ secrets.RCLONE_CONF_B64 }}" | base64 -d > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+          echo "DRIVE_PATH=${{ vars.DRIVE_PATH }}" >> $GITHUB_ENV
+          echo "DRIVE_BUILD_DIR=${{ vars.DRIVE_PATH }}/builds/gha-$(date +%Y%m%dT%H%M%S)" >> $GITHUB_ENV
+          echo "KIT_DIR=$GITHUB_WORKSPACE" >> $GITHUB_ENV
+          echo "JOBS=${{ inputs.jobs }}" >> $GITHUB_ENV
+          df -h / | tail -1
+
+      - name: Disk denetimi
+        run: |
+          free=$(df --output=avail -BG / | tail -1 | tr -dc '0-9')
+          echo "boş disk: ${free}G"
+          test "$free" -ge 250 || { echo "::error::En az 250 GB boş disk gerekli"; exit 1; }
+
+      - name: Derle (kaynak, GSI yok)
+        run: |
+          export KIT_DIR="$GITHUB_WORKSPACE"
+          bash cloud/remote-build.sh
+
+      - name: Audit
+        run: |
+          cat /root/out/*.audit.txt || true
+          grep -q 'VERDICT: clean' /root/out/*.audit.txt
+
+      - name: Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ap-tar
+          path: |
+            /root/out/AP_*.tar
+            /root/out/*.audit.txt
+            /root/out/*.SHA256SUMS.txt
+          retention-days: 3

@@ -23,45 +23,47 @@ Talepte "Infinex" geçiyor; `A155F` ise Samsung'un model kodudur.
 
 ---
 
-## 2. Strateji: **iki yol, tek çıktı (AP tar)**
+## 2. Strateji: **kaynaktan derleme (GSI YOK)** — 2026-11-28 güncellemesi
 
-| | Yol A — GSI (birincil) | Yol B — kaynak derlemesi (ikincil) |
+| | Kaynak derlemesi (**tek yol**) | GSI |
 |---|---|---|
-| Girdi | Infinity-X **4.2 GSI** (Android 17, TrebleDroid tabanlı) + stok vendor | Infinity-X 17 kaynağı + `device/samsung/a15` |
-| Süre | ~1 saat (indirme + paketleme) | 3-6 saat derleme + hata ayıklama |
-| Risk | Düşük (bilinen GSI, bilinen vendor) | Yüksek (vendor HAL'lar Samsung'a özel) |
-| Avantaj | Bugün flash edilebilir | Gerçek "unofficial ROM", OTA/overlay kontrolü |
-| Dezavantaj | GSI kısıtları (Samsung servisleri yok) | Kamera/biyometri AOSP tarafında **çalışmaz** (bkz. §3) |
+| Girdi | Infinity-X **17 kaynağı** + `device/samsung/a15` + kernel | hazır GSI imajı |
+| Nerede | **bulut** (Hetzner/Colab/GHA) — `docs/11-CLOUD-BUILD.md` | aynı |
+| Durum | **karar: birincil ve tek ROM yolu** | **ROM olarak kullanılmaz**; yalnız teşhis |
+| Neden | Gerçek Infinity-X deneyimi, OTA/overlay kontrolü, kernel bizim | Vendor'a bağımlı, kısıtlı |
 
-**Karar:** İlk build Yol A ile verilir (kullanıcının "ilk build'i bakasu'dan
-vereceğiz" hedefiyle uyumlu; Drive'da bu hattın çalışan boru hattı var).
-Yol B için cihaz ağacı bu repoda **tam** duruyor; Yol A oturunca Yol B'ye
-geçilir ve aynı AP paketleyici kullanılır.
+**Karar (2026-11-28):** ROM **kesinlikle kaynaktan** derlenir; GSI yolu ROM
+üretmek için kullanılmaz. Drive'daki GSI imajı yalnızca *kıyas/teşhis*
+amaçlı saklanır (hangi özelliğin vendor'dan mı ROM'dan mı geldiğini anlamak).
 
-> Neden Yol B tek başına yeterli değil: cihazın vendor katmanı Samsung'un
-> **kendi** HAL arayüzlerini kullanıyor (`vendor.samsung.hardware.camera.provider@4.0`,
-> `vendor.samsung.hardware.biometrics.fingerprint@3.0`). AOSP/Infinity-X
-> framework'ü `android.hardware.camera.provider` ve
-> `android.hardware.biometrics.fingerprint` arar. Arayüz uyuşmazlığı
-> kamera ve biyometriyi **kaynak derlemesinde de** kırar. Ayrıntı:
-> `docs/05-SAMSUNG-KAMERA.md`.
+**Kullanıcı ölçümü (GSI üzerinde, 2026-11-28):** SIM hattı ve **parmak izi
+çalışıyor**, kamera çalışmıyor. Bu iki sonuç:
+1. RIL ve biyometri için AOSP'nin vendor HAL'e **ulaşabildiğini** kanıtlar
+   (`docs/04` §0'daki ❗ riskleri düşürür; SIM hattı görünüyor ⇒ radyo hattı
+   ayakta).
+2. Kameranın çalışmaması, `android.hardware.camera.provider` arayüzünün
+   vendor'da **olmadığını** doğrular → köprü şart (`tools/bridge/camera/`).
 
 ---
 
-## 3. Kamera: Samsung Camera uygulaması **v1'de yok**
+## 3. Kamera: **çalışacak** (köprü) — Samsung Camera APK'sı ROM'a girmez
 
 Samsung Camera (`com.sec.android.app.camera`) One UI framework'üne
 (SemCamera, `vendor.samsung.hardware.camera.provider@4.0`, `unihal` APEX,
 Knox/DRM anahtarları) bağlıdır. APK'yı ROM'a kopyalamak çalışmaz — uygulama
 açılışta framework sınıflarını bulamaz.
 
-**Karar:**
-- v1: kamera = **GCam/BSG portu + Aperture** (AOSP kamera).
-- RAW: **HAL ilan ediyorsa** açılır; edilmiyorsa zorlanmaz (yalancı RAW,
-  GCam'de siyah/bozuk kare üretir). Ölçüm: `scripts/camera-caps.sh`.
-- İsteğe bağlı "Samsung Camera denemesi": `modules/samsung-camera-port/`
-  (deneysel, desteklenmez, cihazı boot loop'a sokabilir → README'de uyarı var).
-- Uzun vade: `tools/bridge/` altında kamera sağlayıcı köprüsü (M2).
+**Karar (2026-11-28): kamera zorunlu, köprü zorunlu.**
+- Ölçüm: GSI'da kamera **çalışmadı** → `android.hardware.camera.provider`
+  arayüzü vendor'da yok. Köprü olmadan kaynak derlemede de çalışmaz.
+- İlk adım: `tools/bridge/camera/probe.sh --open` + `analyze.py` (C0).
+- Köprü aşamaları C1→C5: `docs/05` §4-5.
+- RAW: köprü metadata çevirisini biz yaptığımız için HAL'in RAW desteği
+  ilan edilir; HAL üretmiyorsa **yalan söylenmez** (DNG kanıtı şart).
+- Samsung Camera APK'sı ROM'a **gömülmez** (One UI framework'ü); yalnızca
+  `modules/samsung-camera-port/` altında deneysel modül olarak durur.
+- Kamera *kalitesi* hedefi: MTK 3A/HDR kütüphaneleri vendor'da; köprü bunları
+  AOSP camera2 akışına bağlar.
 
 Gerekçe ve kanıt tablosu: `docs/05-SAMSUNG-KAMERA.md`.
 
@@ -81,6 +83,12 @@ Gerekçe ve kanıt tablosu: `docs/05-SAMSUNG-KAMERA.md`.
 Ayrıntı ve derleme adımları: `docs/06-RECOVERY.md`.
 
 ---
+
+## 4b. Bulut derleme: **PC'de kurulum yok**
+
+ROM, bulut sunucuda derlenir (`cloud/`, `docs/11`). Gerekçe: AOSP 17 için
+250-400 GB disk + 32 GB RAM gerekir; kullanıcı makinesinde kurulum yapılmaz.
+Çıktı Drive'a otomatik yüklenir, sunucu iş bitince silinir.
 
 ## 5. Bloblar: **2933 dosyanın tamamı** taşınır
 

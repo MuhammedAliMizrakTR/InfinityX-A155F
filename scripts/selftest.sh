@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# Boru hattının kendi kendini testi — cihaz, blob, kaynak GEREKMEZ.
+# CI'da (GitHub Actions) ve yerelde aynı şekilde çalışır:
+#
+#   bash scripts/selftest.sh
+#
+# Test edilenler:
+#   1. tüm shell script'lerin sözdizimi
+#   2. tüm python araçlarının derlenmesi
+#   3. gen-vendor-makefiles.py → 2933 giriş, 4 bölüm
+#   4. verify-blobs.py → rapor + json üretiyor
+#   5. 05-make-ap-tar.py → AP tar + audit (VERDICT: clean)
+#   6. 05-make-super.py → lpmake komutu kurulabiliyor (lpmake varsa çalıştırır)
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+PASS=0; FAIL=0
+ok()   { printf '  \033[32mPASS\033[0m %s\n' "$*"; PASS=$((PASS+1)); }
+bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$*"; FAIL=$((FAIL+1)); }
+
+echo "== 1) shell sözdizimi"
+while IFS= read -r f; do
+    if bash -n "$f" 2>"$T/err"; then ok "$f"; else bad "$f"; cat "$T/err"; fi
+done < <(find "$ROOT" -name '*.sh' -not -path '*/.git/*' -not -path '*/proprietary/*')
+
+echo "== 2) python derleme"
+while IFS= read -r f; do
+    if python3 -m py_compile "$f" 2>"$T/err"; then ok "$f"; else bad "$f"; cat "$T/err"; fi
+done < <(find "$ROOT" -name '*.py' -not -path '*/.git/*')
+
+echo "== 3) vendor makefile üretimi"
+mkdir -p "$T/vendor"
+if python3 "$ROOT/scripts/gen-vendor-makefiles.py" \
+      --list "$ROOT/vendor/samsung/a15/proprietary-files.txt" \
+      --out "$T/vendor" >"$T/gen.log" 2>&1; then
+    N=$(grep -c '^\s*vendor/samsung/a15/proprietary/' "$T/vendor/a15-vendor.mk")
+    if [ "$N" -eq 2933 ]; then ok "2933 blob üretildi"; else bad "beklenen 2933, bulunan $N"; fi
+else
+    bad "üretici çalışmadı"; cat "$T/gen.log"
+fi
+
+echo "== 4) blob çapraz denetim (sahte ağaç)"
+mkdir -p "$T/mnt/vendor/apex" "$T/mnt/system/etc"
+printf 'x' > "$T/mnt/vendor/apex/com.samsung.android.camera.unihal.signed.apex"
+printf 'x' > "$T/mnt/system/etc/audio_effects.xml"
+if python3 "$ROOT/scripts/verify-blobs.py" --stock "$T/mnt" \
+      --list "$ROOT/vendor/samsung/a15/proprietary-files.txt" \
+      --report "$T/r.md" --json "$T/r.json" >"$T/v.log" 2>&1; then
+    bad "eksik varken 0 dönmemeliydi (beklenen: 1)"
+else
+    if [ -f "$T/r.md" ] && [ -f "$T/r.json" ]; then ok "rapor+json üretildi (eksik tespiti doğru)"
+    else bad "rapor üretilmedi"; fi
+fi
+
+echo "== 5) AP tar paketleyici"
+mkdir -p "$T/img" "$T/stock/meta-data" "$T/out"
+for f in boot vendor_boot dtbo recovery super; do head -c 20000 /dev/urandom > "$T/img/$f.img"; done
+head -c 4096 /dev/urandom > "$T/stock/misc.bin"
+head -c 1024 /dev/urandom > "$T/stock/gz-verified.img"
+head -c 1024 /dev/urandom > "$T/stock/meta-data/fota.zip"
+tar -C "$T/stock" -cf "$T/stock/AP_TEST.tar" misc.bin gz-verified.img meta-data/fota.zip
+if python3 "$ROOT/scripts/05-make-ap-tar.py" --images "$T/img" \
+      --stock-ap "$T/stock/AP_TEST.tar" --out "$T/out/AP_TEST.tar" >"$T/ap.log" 2>&1; then
+    if grep -q 'VERDICT: clean' "$T/out/AP_TEST.tar.audit.txt" \
+       && tar -tf "$T/out/AP_TEST.tar" | grep -qx 'meta-data/fota.zip'; then
+        ok "AP tar + audit + meta-data üyesi"
+    else
+        bad "AP tar denetimi"; cat "$T/out/AP_TEST.tar.audit.txt"
+    fi
+else
+    bad "paketleyici çalışmadı"; tail -20 "$T/ap.log"
+fi
+
+echo "== 6) super.img üretici (kuru çalışma)"
+mkdir -p "$T/parts"
+for p in system vendor odm product system_ext; do head -c 100000 /dev/urandom > "$T/parts/$p.img"; done
+if command -v lpmake >/dev/null 2>&1; then
+    if python3 "$ROOT/scripts/05-make-super.py" --parts "$T/parts" --out "$T/super.img" >"$T/s.log" 2>&1; then
+        ok "lpmake ile super.img"
+    else bad "super.img üretilemedi"; tail -5 "$T/s.log"; fi
+else
+    # lpmake yoksa: doğru hata mesajını verdiğini doğrula
+    python3 "$ROOT/scripts/05-make-super.py" --parts "$T/parts" --out "$T/super.img" \
+        >"$T/s.log" 2>&1
+    if grep -q 'lpmake bulunamad' "$T/s.log"; then
+        ok "lpmake yok — doğru hata mesajı"
+    else
+        bad "lpmake yokken beklenen mesaj gelmedi"; cat "$T/s.log"
+    fi
+fi
+
+echo
+echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
+[ "$FAIL" -eq 0 ]

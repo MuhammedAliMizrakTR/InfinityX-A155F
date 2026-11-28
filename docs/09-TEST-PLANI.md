@@ -32,6 +32,8 @@ Her satır: **ne**, **nasıl**, **geçme kriteri**. Otomatik kısım:
 
 | Test | Komut | Geçme |
 |---|---|---|
+| **Probe** | `bash tools/bridge/camera/probe.sh --open` | veri toplandı |
+| **Analiz** | `python3 tools/bridge/camera/analyze.py <dir>` | plan belirlendi |
 | HAL görünür | `dumpsys media.camera \| grep 'Device [0-9]'` | ≥ 1 cihaz |
 | Kamera açılışı | Aperture | önizleme 30 sn akıcı |
 | Fotoğraf | Aperture | 12 MP, bozulma yok |
