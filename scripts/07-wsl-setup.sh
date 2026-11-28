@@ -179,6 +179,20 @@ copy_in() {   # $1 = kaynak (varsa), $2 = hedef adı deseni
     say "kopyalanıyor: $(basename "$src") ($(du -h "$src" | cut -f1))"
     cp -f "$src" "$dst" && ok "→ $dst"
 }
+# argüman verilmediyse yaygın yerlerde ara (C:\a15, Downloads, ~/a15-in)
+autofind() {   # $1 = desen, $2 = hariç desen
+    local pat="$1" found=""
+    for dir in /mnt/c/a15 "$IN_DIR" /mnt/c/Users/*/Downloads; do
+        [ -d "$dir" ] || continue
+        found="$(find "$dir" -maxdepth 1 -iname "$pat" -type f -printf '%s %p\n' 2>/dev/null \
+                 | sort -rn | head -1 | cut -d' ' -f2-)"
+        [ -n "$found" ] && { echo "$found"; return 0; }
+    done
+    return 1
+}
+[ -n "$STOCK" ]  || { STOCK="$(autofind '*_fac.zip')"  && ok "stok zip bulundu: $STOCK"  || warn "stok zip bulunamadı"; }
+[ -n "$KERNEL" ] || { KERNEL="$(autofind '*GKI.tar*')" && ok "kernel bulundu: $KERNEL"    || warn "kernel tar bulunamadı"; }
+
 copy_in "$STOCK"
 copy_in "$KERNEL"
 

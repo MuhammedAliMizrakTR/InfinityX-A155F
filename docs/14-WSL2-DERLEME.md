@@ -82,9 +82,17 @@ git clone --depth 1 --branch arena/d8424e6a-infinityx-a155f \
 
 # ortamı kur (bağımlılıklar, repo, ccache, lpmake/lpdump/lpunpack)
 cd ~/a15-kit
+bash scripts/07-wsl-setup.sh
+```
+
+**En kolay yol:** Windows'ta `C:\a15` klasörü aç, Drive'dan indirdiğin iki dosyayı
+içine at (`*_fac.zip` + `*GKI.tar`). Script bunları `C:\a15`, `Downloads` ve
+`~/a15-in` içinde **kendi bulur** — yol yazmana gerek yok. Bulamazsa elle:
+
+```bash
 bash scripts/07-wsl-setup.sh \
-  --stock  /mnt/c/Users/<KULLANICI>/Downloads/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip \
-  --kernel /mnt/c/Users/<KULLANICI>/Downloads/bakasu_35262_susfs_v2.4.0_A155FXXS7CYG4_A15_GKI.tar
+  --stock  /mnt/c/a15/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip \
+  --kernel /mnt/c/a15/bakasu_35262_susfs_v2.4.0_A155FXXS7CYG4_A15_GKI.tar
 ```
 
 > Dosyaları Drive'dan **Windows'a** indir (tarayıcıyla), sonra yukarıdaki
