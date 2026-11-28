@@ -49,15 +49,16 @@ packages:
   - htop
 
 write_files:
+  # Drive düzeni: dosyalar klasör kökünde, desenle bulunur (KERNEL_VARIANT)
   - path: /root/build.env
     permissions: "0600"
     content: |
       REPO_URL=${REPO_URL}
       BRANCH=${BRANCH}
       DRIVE_PATH=${DRIVE_PATH}
+      KERNEL_VARIANT=${KERNEL_VARIANT}
+      WITH_GAPPS=${WITH_GAPPS}
       DRIVE_BUILD_DIR=${DRIVE_BUILD_DIR}
-      KERNEL_DRIVE_FILE=${KERNEL_DRIVE_FILE}
-      STOCK_DRIVE_FILE=${STOCK_DRIVE_FILE}
       RCLONE_REMOTE=${RCLONE_REMOTE}
       RCLONE_CONF_B64=${RCLONE_CONF_B64}
       KIT_DIR=/root/kit

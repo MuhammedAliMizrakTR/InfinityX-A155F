@@ -2,12 +2,17 @@
 
 ## 1. AP tar sözleşmesi (stok AP'den türetildi)
 
+> **Stok AP'de tüm imaj üyeleri `.lz4` sıkıştırmalı** (2026-11-28 doğrulandı:
+> `boot.img.lz4`, `misc.bin.lz4`, …). Paketleyici varsayılan olarak aynı biçimi
+> üretir (`--no-lz4` ile ham). Odin her iki biçimi de kabul eder; stok formatı
+> en az sürprizli olandır.
+
 | Sıra | Üye | Kaynak | Boyut (bayt) |
 |---:|---|---|---:|
-| 1 | `boot.img` | Drive kernel paketi / `out/` | 67.108.864 |
-| 2 | `vendor_boot.img` | aynı | 67.108.864 |
-| 3 | `dtbo.img` | aynı | 285.040 |
-| 4 | `recovery.img` | OrangeFox veya `out/` | 83.886.080 |
+| 1 | `boot.img` | Drive `*_GKI.tar` (hazır boot.img) → `prebuilts/` | 67.108.864 |
+| 2 | `vendor_boot.img` | **stok AP** → `prebuilts/` | 67.108.864 |
+| 3 | `dtbo.img` | **stok AP** → `prebuilts/` | 285.040 |
+| 4 | `recovery.img` | OrangeFox veya `out/` (yoksa stok) | 83.886.080 |
 | 5 | `super.img` | `05-make-super.py` | ≤ 11.744.051.200 |
 | 6 | `userdata.img` | temiz kurulum (opsiyonel) | — |
 | 7 | `misc.bin` | **stok AP** | 520.704 |
@@ -27,6 +32,12 @@
 **Kural:** 8-12, 15, 17 ve 19 numaralı üyeler **hiç değiştirilmez** — bunlar
 Samsung imzası taşır ve bootloader tarafından doğrulanır.
 `05-make-ap-tar.py` bunları stok AP'den otomatik kopyalar.
+
+**Eksik imaj tamamlama:** `--images` klasöründe `boot.img`, `vbmeta.img`,
+`vendor_boot.img` gibi üyeler yoksa paketleyici bunları da stok AP'den çıkarır
+(`.lz4` sürümünü açarak). Yani sadece `super.img` üretip geri kalanı stok
+bırakmak geçerli bir paket üretir — ilk get-up testi için bilinçli olarak
+tercih edilen yol budur.
 
 ---
 

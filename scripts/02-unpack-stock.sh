@@ -62,7 +62,7 @@ extract_member() {
     mv "$ST/images/$want" "$dest"
 }
 for m in boot.img.lz4 boot.img vendor_boot.img.lz4 vendor_boot.img dtbo.img.lz4 dtbo.img \
-         recovery.img.lz4 recovery.img super.img.lz4 super.img vbmeta.img vbmeta_system.img; do
+         recovery.img.lz4 recovery.img super.img.lz4 super.img vbmeta.img vbmeta_system.img.lz4 vbmeta_system.img; do
     tar -xf "$AP_PLAIN" -C "$ST/images" "$m" 2>/dev/null || true
 done
 for f in "$ST"/images/*.lz4; do

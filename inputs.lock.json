@@ -1,8 +1,8 @@
 {
-  "schema": "infinityx-a155f.inputs/1",
+  "schema": "infinityx-a155f.inputs/2",
   "subject": "SM-A155F / a15 — Infinity-X 4.2 (Android 17) KAYNAKTAN derleme (GSI yok)",
   "pinned_at": "2026-11-28",
-  "note": "Bu dosya build'in okudugu her dis girdiyi ve cihazdan okunan sabitleri pinler. ROM kaynaktan derlenir; GSI yalnizca teshis icin saklanir.",
+  "note": "Build'in okudugu her dis girdi ve cihazdan okunan sabitler. Drive yerlesimi 2026-11-28'de DOGRULANDI (klasor listelendi).",
   "device": {
     "model": "SM-A155F",
     "codename": "a15",
@@ -10,10 +10,10 @@
     "shipping_api": 34,
     "stock_build": "A155FXXS7CYG4",
     "stock_android": "15 (One UI)",
-    "kernel": "5.10.226-gki"
+    "kernel": "5.10.226-gki (hazir boot.img)"
   },
   "partitions": {
-    "source": "cihazdan lpdump (Drive: a155f-super-metadata.json)",
+    "source": "cihazdan lpdump (a155f-super-metadata.json) + stok AP",
     "super": 11744051200,
     "super_group_main_max": 11739856896,
     "boot": 67108864,
@@ -29,35 +29,68 @@
       "vendor_dlkm": 36745216
     }
   },
-  "inputs": [
-    {
-      "role": "diagnostic-only-gsi",
-      "name": "Infinity-X-4.2-GSI_treble_arm64-ab-GAPPS-Official-20261120.img.xz",
-      "url": "https://github.com/Doze-off/ProjectInfinity-X_gsi/releases/download/2026-11-20/Infinity-X-4.2-GSI_treble_arm64-ab-GAPPS-Official-20261120.img.xz",
-      "size": 1739656336,
-      "sha256": "85eb62ed88dbe703587ce946d8b2d46bb67e214599694586b4b63e34bf88c6ef",
-      "use": "ROM olarak KULLANILMAZ. Yalnizca kiyas/teshis: hangi ozellik vendor'dan, hangi ozellik ROM'dan geliyor. (Olcum: GSI'da SIM+parmak izi calisti, kamera calismadi.)"
-    },
-    {
-      "role": "stock-firmware",
-      "name": "SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip",
-      "size": 6904157493,
-      "md5": "bea1131d9bddabc5630411a982059b57",
-      "use": "vendor/odm/product/system_ext/vendor_dlkm + imzalı AP üyeleri + rollback"
-    },
-    {
-      "role": "kernel-boot",
-      "name": "stock_optimized_5.10.226_A155FXXS7CYG4_A15_GKI.tar",
-      "size": 67112960,
-      "use": "boot.img / vendor_boot.img / dtb / dtbo"
-    },
-    {
-      "role": "proprietary-list",
-      "name": "proprietary-files.txt",
-      "blobs": 2933,
-      "note": "ekteki liste; LineageOS lineage-23.0 A155F listesiyle birebir aynı (diff temiz)"
+  "drive": {
+    "folder_name": "InfinityX-A155F",
+    "folder_id": "184SfXD3X5-9jBgB5YnAsvgV2Sjg4Si6W",
+    "files": [
+      {
+        "name": "stock_optimized_5.10.226_A155FXXS7CYG4_A15_GKI.tar adlı dosyanın kopyası",
+        "id": "164nmFGyNbPPeYQLRxAZs6QfYAp2k2G1X",
+        "size": 67112960,
+        "role": "kernel-boot",
+        "variant": "stock",
+        "note": "vanilla (root yok) — varsayilan"
+      },
+      {
+        "name": "bakasu_35262_susfs_v2.4.0_A155FXXS7CYG4_A15_GKI.tar adlı dosyanın kopyası",
+        "id": "1ymwxTvGJ9zSI3NmIpvwBZZTLVs8Wb1Qi",
+        "size": 67112960,
+        "role": "kernel-boot",
+        "variant": "bakasu",
+        "md5": "39800312d85035ff2c8f94bdf5f38054",
+        "note": "SUSFS v2.4.0; boot.img sha256 2eb87130a35ec255c9f5af7b1d9b5fffdbd826d6fb4aa211d4336d5be2628d81"
+      },
+      {
+        "name": "kernelsunext_33548_susfs_v2.4.0_A155FXXS7CYG4_A15_GKI.tar adlı dosyanın kopyası",
+        "id": "1kK4MtqnyHfg7do7AcxwJC5L92crzJmQx",
+        "size": 67112960,
+        "role": "kernel-boot",
+        "variant": "kernelsunext",
+        "note": "KernelSU-Next + SUSFS"
+      },
+      {
+        "name": "SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip adlı dosyanın kopyası adlı dosyanın kopyası",
+        "id": "1lpxM8ZhH3K7jIa2G5uJpQj8GBnVSuc6Z",
+        "size": 6904157493,
+        "role": "stock-firmware",
+        "md5": "bea1131d9bddabc5630411a982059b57"
+      }
+    ],
+    "original_copies_in": {
+      "folder": "PixelOSA155F",
+      "folder_id": "1RmXoYxzI0gUiPe_K0VKpOp0WksSH7gde",
+      "stock_zip_id": "1NZWZqI-XZ2upcJEm8vOumjPikyPr3byP"
     }
+  },
+  "kernel_findings": {
+    "format": "tar icinde HAZIR boot.img",
+    "boot_img_bytes": 67108864,
+    "implication": "Kernel kaynagi yok: BOARD_PREBUILT_BOOTIMAGE kullanilir (mkbootimg calismaz). vendor_boot.img ve dtbo.img stok AP'den alinir.",
+    "files_needed_in_prebuilts": [
+      "boot.img (kernel tar)",
+      "vendor_boot.img (stok AP)",
+      "dtbo.img (stok AP)"
+    ]
+  },
+  "stock_ap_members": [
+    "boot.img.lz4", "vendor_boot.img.lz4", "dtbo.img.lz4", "recovery.img.lz4",
+    "super.img.lz4", "userdata.img.lz4", "misc.bin.lz4", "spmfw-verified.img.lz4",
+    "dpm-verified.img.lz4", "scp-verified.img.lz4", "sspm-verified.img.lz4",
+    "mcupm-verified.img.lz4", "gz-verified.img.lz4", "tee-verified.img.lz4",
+    "tzar.img.lz4", "vbmeta.img.lz4", "pi_img-verified.img.lz4",
+    "vbmeta_system.img.lz4", "meta-data/fota.zip"
   ],
+  "stock_ap_name": "AP_A155FXXS7CYG4_A155FXXS7CYG4_MQB99305356_REV00_user_low_ship_MULTI_CERT_meta_OS15.tar.md5",
   "source": {
     "manifest": "https://github.com/ProjectInfinity-X/manifest",
     "branch": "17",
@@ -66,23 +99,22 @@
     "strategy": "source-build",
     "no_gsi": true
   },
-  "verification": {
-    "blob_check": "python3 scripts/verify-blobs.py --stock .work/stock/mnt",
-    "ap_audit": "05-make-ap-tar.py çıktısındaki .audit.txt -> VERDICT: clean",
-    "device": "bash scripts/06-device-check.sh --full",
-    "camera": "bash scripts/camera-caps.sh",
-    "camera_probe": "bash tools/bridge/camera/probe.sh --open && python3 tools/bridge/camera/analyze.py <dir>"
-  },
   "cloud": {
     "primary": "hetzner-ccx53 (32 vCPU / 128 GB / 600 GB)",
     "script": "cloud/provision-hetzner.sh",
     "build_script": "cloud/remote-build.sh",
     "notebook": "cloud/colab/infinityx_a15_build.ipynb",
-    "ci": [
-      ".github/workflows/validate.yml",
-      ".github/workflows/cloud-build.yml"
-    ]
+    "ci": [".github/workflows/validate.yml", ".github/workflows/cloud-build.yml"],
+    "host_tools": "AOSP host hedefleri: m lpmake lpdump lpunpack simg2img"
   },
+  "diagnostic_only": [
+    {
+      "name": "Infinity-X-4.2-GSI_treble_arm64-ab-GAPPS-Official-20261120.img.xz",
+      "id": "1A48kl6d2eZP3jU4IXShRLenbiYFGIP8V",
+      "sha256": "85eb62ed88dbe703587ce946d8b2d46bb67e214599694586b4b63e34bf88c6ef",
+      "use": "ROM olarak KULLANILMAZ. Yalniz kiyas/teshis icin."
+    }
+  ],
   "measured": {
     "date": "2026-11-28",
     "by": "kullanici (GSI uzerinde)",
@@ -91,6 +123,13 @@
       "fingerprint": "calisiyor",
       "camera": "calismiyor -> android.hardware.camera.provider yok, koprü sart"
     },
-    "implication": "RIL ve biyometri riski dustu; kamera koprü projesinin onceligi artti."
+    "implication": "RIL ve biyometri riski dustu; kamera koprü projesi oncelikli."
+  },
+  "verification": {
+    "blob_check": "python3 scripts/verify-blobs.py --stock .work/stock/mnt",
+    "ap_audit": "05-make-ap-tar.py -> .audit.txt icinde 'VERDICT: clean'",
+    "device": "bash scripts/06-device-check.sh --full",
+    "camera_probe": "bash tools/bridge/camera/probe.sh --open && python3 tools/bridge/camera/analyze.py <dir>",
+    "selftest": "bash scripts/selftest.sh"
   }
 }

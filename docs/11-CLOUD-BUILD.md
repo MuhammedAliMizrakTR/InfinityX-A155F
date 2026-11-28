@@ -66,17 +66,48 @@ repo init/sync (17)
 Kurulum: repo → Settings → Actions → Runners → New self-hosted runner →
 label `a15-builder`. Secrets: `RCLONE_CONF_B64`; Variables: `DRIVE_PATH`.
 
-## 5. Gerekli Drive düzeni
+## 5. Drive düzeni — **doğrulandı** (2026-11-28)
+
+Klasör: **`InfinityX-A155F`** (`184SfXD3X5-9jBgB5YnAsvgV2Sjg4Si6W`)
 
 ```
-infinityX-A155F/
-├── kernel/stock_optimized_5.10.226_A155FXXS7CYG4_A15_GKI.tar   (veya kaynak)
-├── stock/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip
-└── builds/<tarih>/    ← bizim çıktımız
+InfinityX-A155F/
+├── stock_optimized_5.10.226_A155FXXS7CYG4_A15_GKI.tar   (67.112.960 B) vanilla
+├── bakasu_35262_susfs_v2.4.0_..._GKI.tar                (67.112.960 B) SUSFS
+├── kernelsunext_33548_susfs_v2.4.0_..._GKI.tar          (67.112.960 B) KernelSU-Next
+└── SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip         (6.904.157.493 B)
 ```
 
-Yol adları `cloud/provision-hetzner.sh` içinde değişken:
-`KERNEL_DRIVE_FILE`, `STOCK_DRIVE_FILE`.
+Dosya adlarında `adlı dosyanın kopyası` ekleri var; script **desenle** bulur
+(`*GKI.tar*`, `*_fac.zip*`), birebir ada bağlı değildir.
+
+### Kernel gerçeği (önemli)
+
+Üç tar'ın hepsi **hazır `boot.img`** (67.108.864 B) içeriyor — kernel
+**kaynağı yok**, derlenmiş boot imajı var (log: `boot.img: 67108864 bytes,
+sha256=2eb87130…`). Bu yüzden:
+
+- `prebuilts/boot.img` → `BOARD_PREBUILT_BOOTIMAGE` (mkbootimg çalışmaz)
+- `prebuilts/vendor_boot.img` + `dtbo.img` → stok AP'den
+- `KERNEL_VARIANT=stock|bakasu|kernelsunext` ile seçilir (varsayılan: `stock`)
+
+### Stok AP sözleşmesi (doğrulandı)
+
+```
+boot.img.lz4  vendor_boot.img.lz4  dtbo.img.lz4  recovery.img.lz4  super.img.lz4
+userdata.img.lz4  misc.bin.lz4  spmfw/dpm/scp/sspm/mcupm-verified.img.lz4
+gz-verified.img.lz4  tee-verified.img.lz4  tzar.img.lz4  vbmeta.img.lz4
+pi_img-verified.img.lz4  vbmeta_system.img.lz4  meta-data/fota.zip
+```
+
+Paketleyici bu sırayı izler ve üyeleri **`.img.lz4`** olarak sıkıştırır
+(stok formatı). `--no-lz4` ile ham bırakılabilir.
+
+### Host araçları
+
+`lpmake`, `lpunpack`, `lpdump`, `simg2img` apt'te yok → AOSP'nin kendi host
+hedefleri derlenir (`m lpmake lpdump lpunpack simg2img`) ve `PATH`'e eklenir.
+`cloud/remote-build.sh` bunu blob çıkarmadan **önce** yapar.
 
 ## 6. Sorun giderme
 
@@ -86,7 +117,8 @@ Yol adları `cloud/provision-hetzner.sh` içinde değişken:
 | `m bacon` OOM (`posix_spawn`) | RAM | `-j` düşür (`JOBS=8`), swap ekle |
 | `java: command not found` | JDK | Ubuntu 24.04'te `openjdk-21-jdk` |
 | `rclone: config not found` | base64 geçmedi | `RCLONE_CONF_B64` > 100 KB ise kısalt (sadece gdrive remote) |
-| kernel yerleşmedi | tarball düzeni farklı | `tar -tf` ile bak, `remote-build.sh` içindeki `find` desenlerini güncelle |
+| kernel yerleşmedi | tarball düzeni farklı | `tar -tf` ile bak; script `boot.img`/`Image`+`dtb` desenlerinin ikisini de arar |
+| `lpmake: not found` | host araçları derlenmedi | `cd $SRC && m lpmake lpunpack` çıktısını incele (host java/clang) |
 | AP audit `clean` değil | eksik stok üye | stok AP'nin tam olduğunu doğrula (`misc.bin`, `*-verified.img`, `meta-data/fota.zip`) |
 
 ## 7. Maliyet kontrolü

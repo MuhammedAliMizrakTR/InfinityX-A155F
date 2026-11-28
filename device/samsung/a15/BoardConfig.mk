@@ -71,6 +71,28 @@ BOARD_KERNEL_SEPARATED_DTBO :=
 endif
 
 # ---------------------------------------------------------------------------
+# HAZIR BOOT İMAJLARI (Drive'daki kernel tar'ları böyle geliyor)
+#
+# Drive'daki `*_GKI.tar` dosyaları 67.108.864 B'lik HAZIR bir boot.img
+# içeriyor (log: "boot.img: 67108864 bytes, sha256=2eb87130..."). Yani
+# kernel kaynağı YOK; derlenmiş boot imajı var. Bu durumda mkbootimg
+# çalıştırılmaz, imaj doğrudan paketlenir:
+#
+#   prebuilts/boot.img        -> BOARD_PREBUILT_BOOTIMAGE
+#   prebuilts/vendor_boot.img -> BOARD_PREBUILT_VENDOR_BOOTIMAGE (stok AP'den)
+#   prebuilts/dtbo.img        -> BOARD_PREBUILT_DTBOIMAGE      (stok AP'den)
+#
+# Kernel kaynağı derlemek isterseniz bu dosyaları SİLİN ve
+# TARGET_FORCE_PREBUILT_KERNEL := false yapın.
+# ---------------------------------------------------------------------------
+ifneq ($(wildcard $(DEVICE_PATH)/prebuilts/boot.img),)
+BOARD_PREBUILT_BOOTIMAGE := $(DEVICE_PATH)/prebuilts/boot.img
+endif
+ifneq ($(wildcard $(DEVICE_PATH)/prebuilts/vendor_boot.img),)
+BOARD_PREBUILT_VENDOR_BOOTIMAGE := $(DEVICE_PATH)/prebuilts/vendor_boot.img
+endif
+
+# ---------------------------------------------------------------------------
 # Bölümler  (a155f-super-metadata.json — CIHAZDAN OKUNDU, tahmin değil)
 #
 #   block_devices:

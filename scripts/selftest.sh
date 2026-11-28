@@ -63,9 +63,10 @@ head -c 1024 /dev/urandom > "$T/stock/gz-verified.img"
 head -c 1024 /dev/urandom > "$T/stock/meta-data/fota.zip"
 tar -C "$T/stock" -cf "$T/stock/AP_TEST.tar" misc.bin gz-verified.img meta-data/fota.zip
 if python3 "$ROOT/scripts/05-make-ap-tar.py" --images "$T/img" \
-      --stock-ap "$T/stock/AP_TEST.tar" --out "$T/out/AP_TEST.tar" >"$T/ap.log" 2>&1; then
+      --stock-ap "$T/stock/AP_TEST.tar" --out "$T/out/AP_TEST.tar" --no-lz4 >"$T/ap.log" 2>&1; then
     if grep -q 'VERDICT: clean' "$T/out/AP_TEST.tar.audit.txt" \
-       && tar -tf "$T/out/AP_TEST.tar" | grep -qx 'meta-data/fota.zip'; then
+       && tar -tf "$T/out/AP_TEST.tar" | grep -qx 'meta-data/fota.zip' \
+       && [ "$(grep -c '^  - ' "$T/out/AP_TEST.tar.audit.txt")" -ge 7 ]; then
         ok "AP tar + audit + meta-data üyesi"
     else
         bad "AP tar denetimi"; cat "$T/out/AP_TEST.tar.audit.txt"

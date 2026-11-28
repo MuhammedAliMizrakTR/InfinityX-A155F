@@ -31,10 +31,16 @@ RCLONE_CONF="${RCLONE_CONF:-$HOME/.config/rclone/rclone.conf}"
 
 REPO_URL="${REPO_URL:-$(git -C "$ROOT" remote get-url origin)}"
 BRANCH="${BRANCH:-$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)}"
-DRIVE_PATH="${DRIVE_PATH:-infinityX-A155F}"
+# Drive düzeni 2026-11-28'de doğrulandı: dosyalar klasörün KÖKÜNDE ve
+# adlarında "adlı dosyanın kopyası" eki olabilir → birebir yol değil,
+# desenle bulunur (remote-build.sh: *GKI.tar*, *_fac.zip*).
+DRIVE_PATH="${DRIVE_PATH:-InfinityX-A155F}"
 DRIVE_BUILD_DIR="${DRIVE_BUILD_DIR:-$DRIVE_PATH/builds/$(date +%Y%m%dT%H%M%S)}"
-KERNEL_DRIVE_FILE="${KERNEL_DRIVE_FILE:-$DRIVE_PATH/kernel/stock_optimized_5.10.226_A155FXXS7CYG4_A15_GKI.tar}"
-STOCK_DRIVE_FILE="${STOCK_DRIVE_FILE:-$DRIVE_PATH/stock/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip}"
+KERNEL_VARIANT="${KERNEL_VARIANT:-stock}"     # stock | bakasu | kernelsunext
+WITH_GAPPS="${WITH_GAPPS:-false}"
+# Geriye dönük: tek dosya adı vermek isteyenler için (boş = desenle bul)
+KERNEL_DRIVE_FILE="${KERNEL_DRIVE_FILE:-}"
+STOCK_DRIVE_FILE="${STOCK_DRIVE_FILE:-}"
 
 echo "== plan"
 echo "  sunucu    : $NAME ($TYPE, $LOCATION)"
@@ -55,9 +61,10 @@ hcloud ssh-key describe a15-builder >/dev/null 2>&1 || \
 # ---------------------------------------------------------------------------
 TMPL="$ROOT/cloud/cloud-init.yaml"
 USER_DATA="$(mktemp)"
-export REPO_URL BRANCH DRIVE_PATH DRIVE_BUILD_DIR KERNEL_DRIVE_FILE STOCK_DRIVE_FILE
+export REPO_URL BRANCH DRIVE_PATH DRIVE_BUILD_DIR KERNEL_VARIANT WITH_GAPPS \
+       KERNEL_DRIVE_FILE STOCK_DRIVE_FILE
 export RCLONE_REMOTE RCLONE_CONF_B64="$(base64 -w0 "$RCLONE_CONF")"
-envsubst '${REPO_URL} ${BRANCH} ${DRIVE_PATH} ${DRIVE_BUILD_DIR} ${KERNEL_DRIVE_FILE} ${STOCK_DRIVE_FILE} ${RCLONE_REMOTE} ${RCLONE_CONF_B64}' < "$TMPL" > "$USER_DATA"
+envsubst '${REPO_URL} ${BRANCH} ${DRIVE_PATH} ${DRIVE_BUILD_DIR} ${KERNEL_VARIANT} ${WITH_GAPPS} ${RCLONE_REMOTE} ${RCLONE_CONF_B64}' < "$TMPL" > "$USER_DATA"
 
 # ---------------------------------------------------------------------------
 # Sunucu

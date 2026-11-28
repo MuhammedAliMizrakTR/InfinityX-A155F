@@ -41,11 +41,12 @@ lz4 -d boot.img.lz4 boot.img
 lz4 -d vendor_boot.img.lz4 vendor_boot.img
 ```
 
-`tar -tf` çıktısı şu üyeleri göstermeli (Odin sözleşmesi):
+`tar -tf` çıktısı şu üyeleri göstermeli (Odin sözleşmesi; **stok AP'de hepsi
+`.lz4` sıkıştırmalı** — 2026-11-28'de doğrulandı):
 
 ```
 boot.img.lz4  vendor_boot.img.lz4  dtbo.img.lz4  recovery.img.lz4  super.img.lz4
-misc.bin
+userdata.img.lz4  misc.bin.lz4
 spmfw-verified.img  dpm-verified.img  scp-verified.img  sspm-verified.img
 mcupm-verified.img  gz-verified.img   tee-verified.img  tzar.img
 pi_img-verified.img vbmeta.img       vbmeta_system.img

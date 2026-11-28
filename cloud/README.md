@@ -23,8 +23,13 @@ GitHub'ın ücretsiz `ubuntu-latest` runner'ı 14 GB RAM / ~70 GB disk verir →
 ```bash
 export HCLOUD_TOKEN=...              # https://console.hetzner.cloud → API token
 export RCLONE_REMOTE=gdrive:         # rclone remote adı (Drive)
+export KERNEL_VARIANT=stock          # stock | bakasu | kernelsunext
+export WITH_GAPPS=false              # true → GApps dahil
 bash cloud/provision-hetzner.sh
 ```
+
+Drive'da beklenen klasör: **`InfinityX-A155F`** (dosyalar kökte, adlarında
+`adlı dosyanın kopyası` eki olabilir — script desenle bulur).
 
 Ne yapar:
 
@@ -33,7 +38,8 @@ Ne yapar:
 2. `cloud-init` ile tüm bağımlılıkları kurar (`repo`, JDK 21, ccache, lz4,
    `lpunpack`/`lpmake`, rclone).
 3. `cloud/remote-build.sh`'i systemd servisi olarak çalıştırır:
-   sync → kernel (Drive) → blob çıkarma → `lunch infinity_a15-userdebug` →
+   sync → **AOSP host araçları** (`m lpmake lpdump lpunpack simg2img`) →
+   kernel (Drive) → stok ROM → blob çıkarma → `lunch infinity_a15-userdebug` →
    `m bacon` → `super.img` → **AP tar** → Drive'a yükleme.
 4. Bitince sunucuyu **otomatik siler** (`--keep` ile saklanır).
 
@@ -45,7 +51,7 @@ ssh root@<ip> 'journalctl -u a15-build -f'
 ssh root@<ip> 'cat /root/STATUS'
 ```
 
-Çıktı Drive'da: `infinityX-A155F/builds/<tarih>/AP_...tar` + `.audit.txt` +
+Çıktı Drive'da: `InfinityX-A155F/builds/<tarih>/AP_...tar` + `.audit.txt` +
 `.SHA256SUMS.txt` + `build.log`.
 
 ## Yol B — Google Colab
