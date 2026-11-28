@@ -1,0 +1,6 @@
+id=infinityx_a155f_samsungcamera_experiment
+name=A155F Samsung Camera (experimental)
+version=0.1-experimental
+versionCode=1
+author=A155F-bringup
+description=DENEYSEL: One UI kamera APK'sini AOSP uzerinde denemek icin iskelet. Calismasi beklenmiyor; kaldirilabilir.

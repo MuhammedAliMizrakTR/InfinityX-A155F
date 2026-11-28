@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// A155F — SimGuard: 6 saatte düşen SIM / "no service" sorununa karşı
+// sistem-düzeyi watchdog. Cihaz ağdan düşerse radyoyu kontrollü şekilde
+// kapatıp açar (airplane-mode toggle eşdeğeri, ama kullanıcıya görünmez).
+android_app {
+    name: "simguard",
+    srcs: ["src/**/*.java"],
+    platform_apis: true,
+    privileged: true,
+    certificate: "platform",
+    product_specific: false,
+    system_ext_specific: false,
+    optimize: {
+        enabled: true,
+    },
+    aaptflags: [
+        "--auto-add-overlay",
+    ],
+}

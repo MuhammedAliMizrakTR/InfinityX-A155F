@@ -1,0 +1,6 @@
+id=infinityx_a155f_simfix
+name=A155F SIM Watchdog
+version=1.0
+versionCode=1
+author=A155F-bringup
+description=6 saat sonra düşen şebekeyi otomatik toparlar (radyo döngüsü). Kalıcı modem fix'i değildir.

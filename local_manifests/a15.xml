@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A155F / SM-A155F (MT6798 degil: MT6789 Helio G99, One UI 15 tabanli vendor)
+  Infinity-X 17 local manifest.
+
+  Cihaz ve vendor agaclari bu repoda tutuluyor; scripts/01-sync.sh bunlari
+  sembolik link ile yerlestirir. Burada yalnizca kaynaga eklenmesi gereken
+  harici projeler var.
+
+  Not: `name` alanina tam URL yazildi; boylece manifest'teki remote adi
+  degisse bile sync kirilmaz.
+-->
+<manifest>
+  <!-- Samsung ortak donanim katmani (sensor/isik/aksesuar yardimcilari) -->
+  <project path="hardware/samsung"
+           name="https://github.com/Infinity-X-Project/android_hardware_samsung"
+           revision="lineage-24.0" clone-depth="1" />
+
+  <!-- Samsung NFC HAL yardimcilari -->
+  <project path="hardware/samsung_slsi/nfc"
+           name="https://github.com/Infinity-X-Project/android_hardware_samsung_slsi_nfc"
+           revision="lineage-23.2" clone-depth="1" />
+
+  <!--
+    Kamera/biometri koprusu: bu repoda tools/bridge/ altinda tutuluyor,
+    ayri bir git deposu gerektirmiyor.
+
+    Kernel kaynak derlemesi istenirse asagidaki blogu acin ve
+    device/samsung/a15/BoardConfig.mk icinde
+    TARGET_FORCE_PREBUILT_KERNEL := false yapin.
+
+  <project path="kernel/samsung/a15"
+           name="https://github.com/MTKMainline/android_kernel_samsung_a15"
+           revision="lineage-23.0" clone-depth="1" />
+  -->
+</manifest>
