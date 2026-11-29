@@ -52,6 +52,13 @@ if [ -d "$SRC/.repo/projects" ]; then
         git --git-dir="$g" rev-parse --git-dir >/dev/null 2>&1 || bad=$((bad+1))
     done < <(find "$SRC/.repo/projects" -name '*.git' -type d 2>/dev/null)
     echo "proje: $tot   bozuk: $bad"
+    # manifest'te olup yerelde git dizini olmayanlar (indirilmemiş/bozuk)
+    if command -v repo >/dev/null 2>&1; then
+        miss=$(repo list -p 2>/dev/null | while read -r prj; do
+                   [ -d "$SRC/.repo/projects/$prj.git" ] || echo "$prj"
+               done | head -10)
+        [ -n "$miss" ] && { echo "eksik/bozuk projeler (ilk 10):"; echo "$miss" | sed 's/^/    /'; }
+    fi
     [ "$bad" -gt 0 ] && echo "  → onarım: bash scripts/11-sync-repair.sh"
 else
     echo "$SRC/.repo/projects yok (sync başlamamış)"
