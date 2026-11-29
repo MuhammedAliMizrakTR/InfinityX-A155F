@@ -145,7 +145,13 @@ fi
 sudo sysctl -w fs.inotify.max_user_watches=524288 >/dev/null 2>&1 && ok "inotify limiti"
 
 # ---------------------------------------------------------------------------
-say "3/7  repo launcher"
+say "3/7  git kimliği + repo launcher"
+# repo init, git kimliği yoksa "unable to auto-detect email address" ile ölür
+git config --global user.name  >/dev/null 2>&1 || git config --global user.name  "A155F Builder"
+git config --global user.email >/dev/null 2>&1 || git config --global user.email "builder@localhost"
+git config --global color.ui false
+ok "git: $(git config --global user.name) <$(git config --global user.email)>"
+git lfs install >/dev/null 2>&1 && ok "git-lfs etkin" || warn "git-lfs kurulamadı (repo --git-lfs isteyecek)"
 if command -v repo >/dev/null; then
     ok "repo: $(command -v repo)"
 else

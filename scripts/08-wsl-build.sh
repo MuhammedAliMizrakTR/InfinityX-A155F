@@ -121,9 +121,15 @@ prebuilts_stage() {
 sync_stage() {
     say "repo sync (Infinity-X $BRANCH)"
     mkdir -p "$SRC"; cd "$SRC" || die "cd $SRC"
+    command -v repo >/dev/null || die "repo yok → export PATH=\"\$HOME/bin:\$PATH\" (veya 07-wsl-setup.sh)"
+    git config --global user.email >/dev/null 2>&1 || git config --global user.email "builder@localhost"
+    git config --global user.name  >/dev/null 2>&1 || git config --global user.name  "A155F Builder"
     if [ ! -d .repo ]; then
         repo init --no-repo-verify --git-lfs -u "$REPO_URL" -b "$BRANCH" \
-            -g default,-mips,-darwin,-notdefault || die "repo init"
+            -g default,-mips,-darwin,-notdefault \
+            || { warn "repo init --git-lfs başarısız, lfs olmadan tekrar"; \
+                 repo init --no-repo-verify -u "$REPO_URL" -b "$BRANCH" \
+                     -g default,-mips,-darwin,-notdefault || die "repo init"; }
     fi
     local t0=$SECONDS
     repo sync -c -j"$JOBS" --no-clone-bundle --no-tags --optimized-fetch --fail-fast \
