@@ -106,20 +106,67 @@ if [ ! -d "$ST/parts/vendor" ]; then
     fi
 fi
 
-c_blu "== 5/5  bölümler mount edilebilir hale geliyor (root gerekir)"
-for p in system vendor odm product system_ext vendor_dlkm; do
-    img="$ST/parts/$p.img"
-    [ -f "$img" ] || { c_ylw "$p.img yok (atlandı)"; continue; }
-    mnt="$ST/mnt/$p"
-    if ! mountpoint -q "$mnt"; then
-        mkdir -p "$mnt"
-        if [ "$(id -u)" -eq 0 ]; then
-            mount -o ro,loop "$img" "$mnt" || c_ylw "$p mount edilemedi (ext4 değil mi?)"
-        else
-            c_ylw "$p mount için root gerekli: sudo mount -o ro,loop $img $mnt"
-        fi
+c_blu "== 5/5  bölümler dosya sistemine açılıyor"
+
+# ROOT GEREKTİRMEYEN açma: mount → debugfs (ext4) → fsck.erofs → 7z
+# WSL2'de loop mount her zaman çalışmaz ve script sudo ile çağrılmayabilir.
+fs_kind() {
+    local m4 m2
+    m4=$(dd if="$1" bs=1 skip=1024 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ "$m4" = "e2e1f5e0" ] && { echo erofs; return; }
+    m2=$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ "$m2" = "53ef" ] && { echo ext4; return; }
+    echo bilinmiyor
+}
+
+populate() {
+    local name="$1"
+    local img="$ST/parts/$name.img" dest="$ST/mnt/$name"
+    if [ ! -f "$img" ]; then c_ylw "$name.img yok (atlandı)"; return 0; fi
+    mkdir -p "$dest"
+    if [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+        c_grn "$name: zaten açık ($(du -sh "$dest" | cut -f1))"; return 0
     fi
-done
+
+    local kind; kind="$(fs_kind "$img")"
+
+    # 1) root varsa en hızlısı: salt-okunur loop mount
+    if [ "$(id -u)" -eq 0 ] && mount -o ro,loop "$img" "$dest" 2>/dev/null; then
+        c_grn "$name: mount (root)"; return 0
+    fi
+    # 2) parolasız sudo varsa
+    if [ "$(id -u)" -ne 0 ] && sudo -n true 2>/dev/null \
+       && sudo -n mount -o ro,loop "$img" "$dest" 2>/dev/null; then
+        c_grn "$name: mount (sudo -n)"; return 0
+    fi
+    # 3) ext4 → debugfs (root gerekmez)
+    case "$kind" in
+        ext4|bilinmiyor)
+            if command -v debugfs >/dev/null 2>&1; then
+                c_ylw "$name: ext4 → debugfs ile açılıyor (~1-3 dk)"
+                debugfs -R "rdump / $dest" "$img" >/dev/null 2>&1 || true
+            fi ;;
+    esac
+    # 4) erofs → fsck.erofs
+    if [ -z "$(ls -A "$dest" 2>/dev/null)" ] && [ "$kind" = "erofs" ] \
+       && command -v fsck.erofs >/dev/null 2>&1; then
+        c_ylw "$name: erofs → fsck.erofs ile açılıyor"
+        fsck.erofs --extract="$dest" --overwrite "$img" >/dev/null 2>&1 || true
+    fi
+    # 5) son çare: 7z (ext4/erofs okur)
+    if [ -z "$(ls -A "$dest" 2>/dev/null)" ] && command -v 7z >/dev/null 2>&1; then
+        c_ylw "$name: 7z ile deneniyor"
+        7z x -y -o"$dest" "$img" >/dev/null 2>&1 || true
+    fi
+
+    if [ -z "$(ls -A "$dest" 2>/dev/null)" ]; then
+        c_ylw "$name: AÇILAMADI (fs=$kind). Çözüm: sudo apt install e2fsprogs erofs-utils p7zip-full"
+    else
+        c_grn "$name: $(du -sh "$dest" | cut -f1) açıldı"
+    fi
+}
+
+for p in system vendor odm product system_ext vendor_dlkm; do populate "$p"; done
 
 c_grn "== Stok ROM hazır: $ST"
-echo "   Sıradaki: sudo -E bash scripts/03-extract-blobs.sh"
+echo "   Sıradaki: bash scripts/03-extract-blobs.sh   (root gerekmez)"

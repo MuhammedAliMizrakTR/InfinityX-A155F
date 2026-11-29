@@ -99,7 +99,8 @@ if [ -z "${SKIP_APT:-}" ]; then
           gnupg gperf imagemagick libelf-dev liblz4-tool libssl-dev libxml2 libxml2-utils
           lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
           python3 python3-pip openjdk-21-jdk unzip lz4 pv android-sdk-libsparse-utils
-          lib32z1-dev lib32readline-dev libswitch-perl jq htop tmux"
+          lib32z1-dev lib32readline-dev libswitch-perl jq htop tmux
+          e2fsprogs erofs-utils p7zip-full file"
     MISSING=""
     for p in $PKGS; do
         if dpkg -s "$p" >/dev/null 2>&1; then continue; fi

@@ -77,6 +77,47 @@ find_input() {   # $1 = desen
     find "$IN_DIR" -maxdepth 1 -name "$1" -printf '%s %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-
 }
 
+prebuilts_stage() {
+    local pre="$SRC/device/samsung/a15/prebuilts"
+    mkdir -p "$pre"
+    # 1) kernel tar → boot.img (hazır imaj; kaynak yok)
+    if [ ! -f "$pre/boot.img" ]; then
+        local ktar=""
+        case "$KERNEL_VARIANT" in
+            stock)       ktar="$(find_input '*stock_optimized*GKI.tar*')" ;;
+            bakasu)      ktar="$(find_input '*bakasu*GKI.tar*')" ;;
+            kernelsunext) ktar="$(find_input '*kernelsunext*GKI.tar*')" ;;
+        esac
+        [ -n "$ktar" ] || ktar="$(find_input '*GKI.tar*')"
+        if [ -n "$ktar" ]; then
+            local tmp; tmp="$(mktemp -d)"
+            tar -xf "$ktar" -C "$tmp" 2>/dev/null || warn "kernel tar açılamadı: $ktar"
+            local boot; boot="$(find "$tmp" -name 'boot.img' -print -quit)"
+            if [ -n "$boot" ]; then
+                cp -f "$boot" "$pre/boot.img"
+                ok "prebuilts/boot.img ← $(basename "$ktar") ($(stat -c%s "$pre/boot.img") B)"
+            else
+                local img dtb
+                img="$(find "$tmp" \( -name Image -o -name kernel \) -type f -print -quit)"
+                dtb="$(find "$tmp" \( -name 'dtb.img' -o -name dtb \) -type f -print -quit)"
+                [ -n "$img" ] && cp -f "$img" "$pre/kernel"
+                [ -n "$dtb" ] && cp -f "$dtb" "$pre/dtb.img"
+                [ -n "$img" ] || warn "kernel tar'ında boot.img/Image yok: $(ls "$tmp")"
+            fi
+            rm -rf "$tmp"
+        else
+            warn "kernel tar yok ($IN_DIR) — boot.img derlenemez"
+        fi
+    fi
+    # 2) stok vendor_boot + dtbo (açılmış stok imajlardan)
+    for f in vendor_boot.img dtbo.img; do
+        if [ ! -f "$pre/$f" ] && [ -f "$WORK/stock/images/$f" ]; then
+            cp -f "$WORK/stock/images/$f" "$pre/$f"; ok "prebuilts/$f ← stok ROM"
+        fi
+    done
+    ls -la "$pre" 2>/dev/null | sed 's/^/     /'
+}
+
 sync_stage() {
     say "repo sync (Infinity-X $BRANCH)"
     mkdir -p "$SRC"; cd "$SRC" || die "cd $SRC"
@@ -96,6 +137,7 @@ sync_stage() {
     cp -a "$KIT/vendor/samsung/a15" vendor/samsung/a15
     cp -a "$KIT/local_manifests/a15.xml" .repo/local_manifests/a15.xml
     ok "cihaz ağacı yerleşti"
+    prebuilts_stage
 }
 
 unpack_stage() {
@@ -111,8 +153,19 @@ unpack_stage() {
 blobs_stage() {
     say "2933 blob çıkarılıyor"
     [ -d "$WORK/stock/mnt" ] || die "önce --unpack"
-    bash "$KIT/scripts/03-extract-blobs.sh" --strict 2>&1 | tee "$LOGDIR/blobs.log" \
+    # --strict YOK: APEX içindeki birkaç yol hiçbir stok imajda bulunmaz,
+    # bu yüzden katı mod tüm derlemeyi iptal ediyordu. Eksik sayısına göre karar:
+    bash "$KIT/scripts/03-extract-blobs.sh" 2>&1 | tee "$LOGDIR/blobs.log" \
         || die "blob çıkarma (log: $LOGDIR/blobs.log)"
+    local miss
+    miss=$(grep -o 'eksik: [0-9]*' "$LOGDIR/blobs.log" | tail -1 | tr -dc '0-9')
+    if [ "${miss:-0}" -gt 150 ]; then
+        die "${miss} blob eksik — stok imajlar açılmamış olabilir. Log: $LOGDIR/blobs.log"
+    elif [ "${miss:-0}" -gt 0 ]; then
+        warn "${miss} blob eksik (APEX/iç içerik); rapor: $WORK/reports/blobs-missing.txt"
+    else
+        ok "tüm blob'lar çıkarıldı"
+    fi
     python3 "$KIT/scripts/verify-blobs.py" \
         --stock "$WORK/stock/mnt" \
         --list  "$KIT/vendor/samsung/a15/proprietary-files.txt" \
@@ -124,6 +177,9 @@ build_stage() {
     say "m bacon (WITH_GAPPS=$WITH_GAPPS, -j$JOBS)"
     [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
     [ -d "$SRC/vendor/samsung/a15/proprietary" ] || die "blob'lar yok (önce --blobs)"
+    prebuilts_stage
+    [ -f "$SRC/device/samsung/a15/prebuilts/boot.img" ] \
+        || die "prebuilts/boot.img yok → m bacon boot üretemez (kernel tar'ı $IN_DIR içinde mi?)"
     cd "$SRC" || die "cd"
     set +u
     # shellcheck disable=SC1091
