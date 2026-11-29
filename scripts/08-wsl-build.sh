@@ -47,6 +47,23 @@ warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
 die()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 elapsed() { local s=$1; printf '%d dk %02d sn' $((s/60)) $((s%60)); }
 
+# her aşamada disk tablosu: VHDX şişmesini erken yakalamak için
+space_report() {
+    local free; free=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
+    printf '   disk: %s GB boş  |  ' "$free"
+    for d in "$SRC/.repo" "$SRC/out" "$WORK" "$CCACHE_DIR" "$OUT"; do
+        [ -d "$d" ] && printf '%s %s  ' "$(basename "$d")" "$(du -sh "$d" 2>/dev/null | cut -f1)"
+    done
+    echo
+}
+need_space() {   # $1 = GB, $2 = aşama
+    local free; free=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
+    if [ "${free:-0}" -lt "$1" ]; then
+        die "$2 için en az $1 GB boş yer gerekir (şu an ${free} GB).
+   Temizlik: rm -rf $SRC/out/soong/.intermediates   veya   m clean"
+    fi
+}
+
 [ -d "$KIT" ] || die "kit yok: $KIT  → önce scripts/07-wsl-setup.sh"
 export WORK
 export PATH="$HOME/bin:$PATH"
@@ -153,6 +170,11 @@ package_stage() {
 }
 
 for st in "${STAGES[@]}"; do
+    case "$st" in
+        build)   need_space 150 "m bacon" ;;
+        package) need_space 45 "paketleme" ;;
+    esac
+    space_report
     case "$st" in
         sync)    sync_stage ;;
         unpack)  unpack_stage ;;
