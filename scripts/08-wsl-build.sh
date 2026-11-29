@@ -132,8 +132,11 @@ sync_stage() {
                      -g default,-mips,-darwin,-notdefault || die "repo init"; }
     fi
     local t0=$SECONDS
-    repo sync -c -j"$JOBS" --no-clone-bundle --no-tags --optimized-fetch --fail-fast \
-        2>&1 | tee "$LOGDIR/sync.log" || die "repo sync (log: $LOGDIR/sync.log)"
+    repo sync -c -j"$JOBS" --no-clone-bundle --no-tags --optimized-fetch --retry-fetches 5 \
+        2>&1 | tee "$LOGDIR/sync.log" || {
+        warn "repo sync hata verdi — bozuk projeler onarılıp tekrar denenecek"
+        bash "$KIT/scripts/11-sync-repair.sh" || die "repo sync (log: $LOGDIR/sync.log)"
+    }
     ok "sync bitti: $(elapsed $((SECONDS-t0)))  boyut: $(du -sh .repo 2>/dev/null | cut -f1)"
 
     # cihaz + vendor ağaçları (kit'ten)
@@ -141,6 +144,7 @@ sync_stage() {
     rm -rf device/samsung/a15 vendor/samsung/a15
     cp -a "$KIT/device/samsung/a15" device/samsung/a15
     cp -a "$KIT/vendor/samsung/a15" vendor/samsung/a15
+    mkdir -p .repo/local_manifests
     cp -a "$KIT/local_manifests/a15.xml" .repo/local_manifests/a15.xml
     ok "cihaz ağacı yerleşti"
     prebuilts_stage

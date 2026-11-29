@@ -59,10 +59,10 @@ fi
 JOBS="${JOBS:-$(nproc --all)}"
 if [ "${1:-}" = "--resume" ]; then
     c_blu "repo sync --resume ($JOBS iş)"
-    repo sync -c -j"$JOBS" --fail-fast --no-clone-bundle --no-tags --optimized-fetch --resume
+    repo sync -c -j"$JOBS" --no-clone-bundle --no-tags --optimized-fetch --retry-fetches 5 --resume
 else
     c_blu "repo sync -c ($JOBS iş) — bu saatler sürebilir"
-    repo sync -c -j"$JOBS" --fail-fast --no-clone-bundle --no-tags --optimized-fetch
+    repo sync -c -j"$JOBS" --no-clone-bundle --no-tags --optimized-fetch --retry-fetches 5
 fi
 
 c_grn "== Sync tamam. Sonraki adım:"

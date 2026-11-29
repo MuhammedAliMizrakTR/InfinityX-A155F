@@ -44,6 +44,19 @@ done
 [ -d "$SRC/vendor/samsung/a15/proprietary" ] && \
     echo "blob sayısı: $(find "$SRC/vendor/samsung/a15/proprietary" -type f | wc -l)"
 
+hr "repo sağlığı"
+if [ -d "$SRC/.repo/projects" ]; then
+    tot=0; bad=0
+    while IFS= read -r g; do
+        tot=$((tot+1))
+        git --git-dir="$g" rev-parse --git-dir >/dev/null 2>&1 || bad=$((bad+1))
+    done < <(find "$SRC/.repo/projects" -name '*.git' -type d 2>/dev/null)
+    echo "proje: $tot   bozuk: $bad"
+    [ "$bad" -gt 0 ] && echo "  → onarım: bash scripts/11-sync-repair.sh"
+else
+    echo "$SRC/.repo/projects yok (sync başlamamış)"
+fi
+
 hr "tmux"
 tmux ls 2>/dev/null || echo "çalışan oturum yok"
 

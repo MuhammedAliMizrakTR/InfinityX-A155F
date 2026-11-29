@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# Yarım kalmış / bozulmuş repo çalışma alanını onarır ve sync'e devam eder.
+#
+#   bash scripts/11-sync-repair.sh              # onar + sync (indirileni korur)
+#   bash scripts/11-sync-repair.sh --reset      # ağır: .repo/projects tamamen atılır
+#   bash scripts/11-sync-repair.sh --dry-run    # sadece bozukları listele
+#
+# Tipik hata: "fatal: not a git repository: .../.repo/projects/X.git"
+# Sebep: sync/init ortasında kesinti (Ctrl-C, tmux kill, wsl --shutdown, disk dolması).
+set -uo pipefail
+SRC="${SRC:-$HOME/infinity-x}"
+JOBS="${JOBS:-10}"
+MANIFEST_URL="${MANIFEST_URL:-https://github.com/ProjectInfinity-X/manifest}"
+BRANCH="${BRANCH:-17}"
+DRY=0; RESET=0
+for a in "$@"; do
+    case "$a" in
+        --dry-run) DRY=1 ;;
+        --reset)   RESET=1 ;;
+        *) echo "bilinmeyen argüman: $a"; exit 2 ;;
+    esac
+done
+
+say()  { printf '\n\033[1;36m═══ %s ═══\033[0m\n' "$*"; }
+ok()   { printf '\033[32m✓ %s\033[0m\n' "$*"; }
+warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
+die()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+
+[ -d "$SRC/.repo" ] || die "$SRC/.repo yok → önce: bash scripts/08-wsl-build.sh --sync"
+cd "$SRC" || die "cd $SRC"
+
+if [ "$RESET" = 1 ]; then
+    say "AĞIR ONARIM: .repo/projects atılıyor (indirilen objeler korunur)"
+    mv -f .repo/projects ".repo/projects.bak.$(date +%s)" 2>/dev/null || true
+    ok "eski projeler yedeklendi (yer açmak için .repo/projects.bak.* silebilirsin)"
+fi
+
+say "bozuk proje dizinleri taranıyor"
+BROKEN=0; TOTAL=0
+while IFS= read -r g; do
+    TOTAL=$((TOTAL+1))
+    if ! git --git-dir="$g" rev-parse --git-dir >/dev/null 2>&1; then
+        BROKEN=$((BROKEN+1))
+        # .repo/projects/a/b/c.git  →  çalışma ağacı a/b/c
+        rel="${g#./.repo/projects/}"; rel="${rel%.git}"
+        printf '   bozuk: %s\n' "$rel"
+        if [ "$DRY" = 0 ]; then
+            rm -rf "$g"
+            [ -e "$rel" ] && rm -rf "$rel" && printf '          çalışma ağacı da silindi: %s\n' "$rel"
+        fi
+    fi
+done < <(find .repo/projects -name '*.git' -type d 2>/dev/null)
+ok "$TOTAL proje tarandı, $BROKEN bozuk"
+[ "$DRY" = 1 ] && { echo "kuru çalışma bitti"; exit 0; }
+
+# manifest eksik/bozuksa yeniden init (idempotent, indirileni silmez)
+if [ ! -f .repo/manifest.xml ] && [ ! -f .repo/manifests/default.xml ]; then
+    say "manifest yok → repo init tekrar"
+    repo init --no-repo-verify -u "$MANIFEST_URL" -b "$BRANCH" \
+        -g default,-mips,-darwin,-notdefault || die "repo init"
+fi
+
+say "repo sync (kaldığı yerden, -j$JOBS)"
+repo sync -c -j"$JOBS" --no-clone-bundle --optimized-fetch --no-tags --retry-fetches 5
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    warn "sync hâlâ hata veriyor (kod $rc). Sıradaki adım:"
+    echo "   bash scripts/11-sync-repair.sh --reset"
+    echo "   hâlâ olmazsa:  rm -rf $SRC/.repo  ve  bash scripts/08-wsl-build.sh --sync"
+    exit "$rc"
+fi
+ok "sync tamam: $(du -sh .repo 2>/dev/null | cut -f1)"

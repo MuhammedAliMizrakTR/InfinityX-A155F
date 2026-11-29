@@ -1,36 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  A155F / SM-A155F (MT6798 degil: MT6789 Helio G99, One UI 15 tabanli vendor)
-  Infinity-X 17 local manifest.
+  A155F / SM-A155F local manifest — BİLİNÇLİ OLARAK NEREDEYSE BOŞ.
 
-  Cihaz ve vendor agaclari bu repoda tutuluyor; scripts/01-sync.sh bunlari
-  sembolik link ile yerlestirir. Burada yalnizca kaynaga eklenmesi gereken
-  harici projeler var.
+  Neden: burada listelenen her proje `repo sync` için yeni bir hata kaynağıdır.
+  Cihaz ve vendor ağaçları bu repoda tutuluyor (08-wsl-build.sh bunları
+  kopyalıyor), ek git deposu gerekmiyor.
 
-  Not: `name` alanina tam URL yazildi; boylece manifest'teki remote adi
-  degisse bile sync kirilmaz.
+  ÖNEMLİ — doğrulanmış dal durumu (2026-11-29):
+    * Infinity-X-Project/android_hardware_samsung
+        → en yeni dalı `staging/lineage-15.1`; `lineage-24.0` YOK.
+        Bu yüzden bu proje manifestten çıkarıldı (cihaz ağacı da kullanmıyor).
+    * Infinity-X-Project/android_hardware_samsung_slsi_nfc
+        → `lineage-24.0` var; NFC yardımcıları gerekirse aşağıdaki blok açılır.
+
+  Kural: bir projeyi açmadan önce dalın gerçekten var olduğunu doğrula:
+    curl -s https://api.github.com/repos/<owner>/<repo>/branches | grep name
 -->
 <manifest>
-  <!-- Samsung ortak donanim katmani (sensor/isik/aksesuar yardimcilari) -->
-  <project path="hardware/samsung"
-           name="https://github.com/Infinity-X-Project/android_hardware_samsung"
-           revision="lineage-24.0" clone-depth="1" />
-
-  <!-- Samsung NFC HAL yardimcilari -->
+  <!--
   <project path="hardware/samsung_slsi/nfc"
            name="https://github.com/Infinity-X-Project/android_hardware_samsung_slsi_nfc"
-           revision="lineage-23.2" clone-depth="1" />
+           revision="lineage-24.0" clone-depth="1" />
+  -->
 
   <!--
-    Kamera/biometri koprusu: bu repoda tools/bridge/ altinda tutuluyor,
-    ayri bir git deposu gerektirmiyor.
-
-    Kernel kaynak derlemesi istenirse asagidaki blogu acin ve
-    device/samsung/a15/BoardConfig.mk icinde
-    TARGET_FORCE_PREBUILT_KERNEL := false yapin.
-
-  <project path="kernel/samsung/a15"
-           name="https://github.com/MTKMainline/android_kernel_samsung_a15"
-           revision="lineage-23.0" clone-depth="1" />
+    Kernel KAYNAĞINDAN derlenecekse (şu an hazır boot.img kullanılıyor):
+    <project path="kernel/samsung/a15"
+             name="<doğrulanmış kernel deposu>"
+             revision="<var olan dal>" clone-depth="1" />
+    ve device/samsung/a15/BoardConfig.mk içinde
+    TARGET_FORCE_PREBUILT_KERNEL := false
   -->
 </manifest>
