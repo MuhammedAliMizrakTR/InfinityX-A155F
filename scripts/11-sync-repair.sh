@@ -14,11 +14,12 @@ SRC="${SRC:-$HOME/infinity-x}"
 JOBS="${JOBS:-10}"
 MANIFEST_URL="${MANIFEST_URL:-https://github.com/ProjectInfinity-X/manifest}"
 BRANCH="${BRANCH:-17}"
-DRY=0; RESET=0
+DRY=0; RESET=0; RESTORE=0
 for a in "$@"; do
     case "$a" in
         --dry-run) DRY=1 ;;
         --reset)   RESET=1 ;;
+        --restore) RESTORE=1 ;;
         *) echo "bilinmeyen argüman: $a"; exit 2 ;;
     esac
 done
@@ -31,10 +32,43 @@ die()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 [ -d "$SRC/.repo" ] || die "$SRC/.repo yok → önce: bash scripts/08-wsl-build.sh --sync"
 cd "$SRC" || die "cd $SRC"
 
+# --- repo bulunabilirliği (PATH'te olmayabilir) ---
+export PATH="$HOME/bin:/usr/local/bin:$PATH"
+if ! command -v repo >/dev/null 2>&1; then
+    for c in "$HOME/bin/repo" /usr/local/bin/repo /usr/bin/repo; do
+        [ -x "$c" ] && { export PATH="$(dirname "$c"):$PATH"; break; }
+    done
+fi
+if ! command -v repo >/dev/null 2>&1; then
+    warn "repo yok → ~/bin/repo kuruluyor"
+    mkdir -p "$HOME/bin"
+    curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo" \
+        && chmod +x "$HOME/bin/repo" && export PATH="$HOME/bin:$PATH" \
+        || die "repo indirilemedi (internet / DNS?)"
+fi
+ok "repo: $(command -v repo)"
+
+# --- --restore: yanlışlıkla --reset yapıldıysa projeleri geri koy ---
+if [ "$RESTORE" = 1 ]; then
+    newest="$(ls -dt .repo/projects.bak.* 2>/dev/null | head -1)"
+    [ -n "$newest" ] || die ".repo/projects.bak.* bulunamadı — geri alınacak yedek yok"
+    say "GERİ ALMA: $newest → .repo/projects"
+    if [ -d .repo/projects ] && [ -n "$(ls -A .repo/projects 2>/dev/null)" ]; then
+        warn ".repo/projects dolu; önce yedekleniyor"
+        mv .repo/projects ".repo/projects.new.$(date +%s)"
+    else
+        rm -rf .repo/projects
+    fi
+    mv "$newest" .repo/projects || die "geri alma başarısız"
+    ok "projeler geri kondu: $(du -sh .repo/projects | cut -f1)"
+fi
+
 if [ "$RESET" = 1 ]; then
     say "AĞIR ONARIM: .repo/projects atılıyor (indirilen objeler korunur)"
-    mv -f .repo/projects ".repo/projects.bak.$(date +%s)" 2>/dev/null || true
-    ok "eski projeler yedeklendi (yer açmak için .repo/projects.bak.* silebilirsin)"
+    bak=".repo/projects.bak.$(date +%s)"
+    mv -f .repo/projects "$bak" 2>/dev/null || true
+    ok "eski projeler yedeklendi: $bak"
+    echo "   geri almak için: bash scripts/11-sync-repair.sh --restore"
 fi
 
 say "bozuk proje dizinleri taranıyor"
