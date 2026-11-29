@@ -58,8 +58,10 @@ bash scripts/07-wsl-setup.sh || bad "kurulum başarısız (yukarıdaki ! satırl
 step "4/4  derleme başlatılıyor (tmux: oturum adı 'rom')"
 mkdir -p "$HOME/a15-logs"
 tmux kill-session -t rom 2>/dev/null || true
+EXTRA=""
+[ -n "${JOBS:-}" ] && EXTRA="--jobs $JOBS"
 tmux new-session -d -s rom \
-    "cd '$KIT' && bash scripts/08-wsl-build.sh --all 2>&1 | tee '$HOME/a15-logs/all.log'"
+    "cd '$KIT' && JOBS=${JOBS:-} bash scripts/08-wsl-build.sh --all $EXTRA 2>&1 | tee '$HOME/a15-logs/all.log'"
 sleep 2
 tmux has-session -t rom 2>/dev/null && ok "tmux oturumu açıldı" || bad "tmux oturumu açılamadı"
 

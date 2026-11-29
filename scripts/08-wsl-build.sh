@@ -19,7 +19,10 @@ SRC="${SRC:-$HOME/infinity-x}"
 WORK="${WORK:-$HOME/a15-work}"
 OUT="${OUT:-$HOME/a15-out}"
 IN_DIR="${IN_DIR:-$HOME/a15-in}"
-JOBS="${JOBS:-$(nproc)}"
+RAM_GB=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
+AUTO_JOBS=$(( RAM_GB * 2 / 5 )); [ "$AUTO_JOBS" -gt "$(nproc)" ] && AUTO_JOBS=$(nproc)
+[ "$AUTO_JOBS" -lt 4 ] && AUTO_JOBS=4
+JOBS="${JOBS:-$AUTO_JOBS}"
 WITH_GAPPS="${WITH_GAPPS:-true}"
 KERNEL_VARIANT="${KERNEL_VARIANT:-bakasu}"
 REPO_URL="${REPO_URL:-https://github.com/ProjectInfinity-X/manifest}"

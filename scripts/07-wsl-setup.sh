@@ -64,10 +64,16 @@ fi
 if [ "$RAM_GB" -lt 16 ]; then
     warn "16 GB altı RAM: derleme çok yavaşlar; --swap 32G ile takas ekleyin"
 fi
-JOBS=$CPUS
+# AOSP'de iş başına ~2-2,5 GB RAM gerekir; çekirdek sayısı tek başına yeterli değil
+JOBS=$(( RAM_GB * 2 / 5 ))
+[ "$JOBS" -gt "$CPUS" ] && JOBS=$CPUS
 [ "$JOBS" -gt 16 ] && JOBS=16
-[ "$RAM_GB" -lt 24 ] && [ "$JOBS" -gt 8 ] && JOBS=8
-ok "önerilen -j$JOBS"
+[ "$JOBS" -lt 4 ] && JOBS=4
+ok "önerilen -j$JOBS  (RAM/2,5 kuralı; $CPUS çekirdek, ${RAM_GB} GB)"
+
+if [ "$RAM_GB" -lt 32 ] && ! swapon --show | grep -q . ; then
+    warn "takas yok ve RAM ${RAM_GB} GB < 32 GB → --swap 32G ile tekrar çalıştırmak OOM riskini düşürür"
+fi
 
 if [ -n "$DO_SWAP" ]; then
     if swapon --show | grep -q '/swapfile'; then
@@ -104,8 +110,34 @@ if [ -z "${SKIP_APT:-}" ]; then
         fi
     done
     [ -z "$MISSING" ] && ok "tüm paketler kurulu" || warn "kurulamayanlar:$MISSING  (genelde zararsız)"
-    command -v java >/dev/null && ok "java: $(java -version 2>&1 | head -1)"
-    java -version 2>&1 | grep -q '21\.' || warn "JDK 21 bekleniyor; farklı sürüm derlemeyi bozabilir"
+
+    # --- JDK: AOSP 17 kesinlikle 21 ister; 26.04'te varsayılan 25 olabilir ---
+    if ! java -version 2>&1 | grep -q 'version "21'; then
+        warn "varsayılan java 21 değil ($(java -version 2>&1 | head -1))"
+        sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y openjdk-21-jdk >/dev/null 2>&1 \
+            || warn "openjdk-21-jdk kurulamadı (paket adı değişmiş olabilir: apt-cache search openjdk)"
+    fi
+    J21="$(ls -d /usr/lib/jvm/java-21-openjdk* 2>/dev/null | head -1)"
+    if [ -n "$J21" ]; then
+        sudo update-alternatives --set java  "$J21/bin/java"  >/dev/null 2>&1 || true
+        sudo update-alternatives --set javac "$J21/bin/javac" >/dev/null 2>&1 || true
+        export JAVA_HOME="$J21"
+        grep -q 'JAVA_HOME' "$HOME/.bashrc" || echo "export JAVA_HOME=$J21" >> "$HOME/.bashrc"
+        ok "JAVA_HOME=$J21"
+    fi
+    if java -version 2>&1 | grep -q 'version "21'; then
+        ok "java: $(java -version 2>&1 | head -1)"
+    else
+        warn "java 21 ayarlanamadı — derleme 'requires java 21' ile durabilir"
+        warn "  çözüm: sudo apt install openjdk-21-jdk && sudo update-alternatives --config java"
+    fi
+
+    # --- python: 3.13+ bazı AOSP araçlarını bozabilir ---
+    PYV="$(python3 -c 'import sys;print("%d.%d"%sys.version_info[:2])')"
+    case "$PYV" in
+        3.8|3.9|3.10|3.11|3.12) ok "python $PYV" ;;
+        *) warn "python $PYV çok yeni; sorun çıkarsa python3.12 kurulabilir" ;;
+    esac
 else
     warn "apt adımı atlandı (--skip-apt)"
 fi
