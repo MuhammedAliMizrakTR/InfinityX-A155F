@@ -14,7 +14,7 @@
 # Ortam değişkenleri: SRC (kaynak ağacı), WORK, OUT, KIT, JOBS, WITH_GAPPS, KERNEL_VARIANT
 set -uo pipefail
 
-KIT="${KIT:-$HOME/a15-kit}"
+KIT="${KIT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"   # kit kendi dizininden
 SRC="${SRC:-$HOME/infinity-x}"
 WORK="${WORK:-$HOME/a15-work}"
 OUT="${OUT:-$HOME/a15-out}"
