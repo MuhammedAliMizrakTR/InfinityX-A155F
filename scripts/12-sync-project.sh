@@ -44,7 +44,22 @@ for proj in "$@"; do
 done
 
 say "yeniden indiriliyor: $*"
-repo sync -c -j"$JOBS" --no-clone-bundle --retry-fetches 5 "$@" || die "repo sync $*"
+if ! repo sync -c -j"$JOBS" --no-clone-bundle --retry-fetches 5 "$@"; then
+    warn "ilk deneme başarısız → --force-sync ile tekrar"
+    if ! repo sync --force-sync -j1 --fail-fast "$@"; then
+        warn "ikinci deneme de başarısız. Gerçek hata için:"
+        echo "   cd $SRC && repo sync -j1 --fail-fast $*"
+        for pj in "$@"; do
+            echo "--- repo info $pj ---"
+            repo info "$pj" 2>/dev/null | sed 's/^/   /' | head -12
+        done
+        echo
+        echo "   Elle klonlama (örnek):"
+        echo "     rm -rf $SRC/.repo/projects/<proje>.git $SRC/<proje>"
+        echo "     repo sync -j1 --fail-fast <proje>"
+        die "onarım tamamlanamadı"
+    fi
+fi
 ok "tamam"
 for proj in "$@"; do
     if git -C "$proj" rev-parse --git-dir >/dev/null 2>&1; then
