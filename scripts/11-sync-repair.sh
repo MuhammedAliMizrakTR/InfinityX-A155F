@@ -71,6 +71,34 @@ if [ "$RESET" = 1 ]; then
     echo "   geri almak için: bash scripts/11-sync-repair.sh --restore"
 fi
 
+# --- 1) YETİM çalışma ağaçları: git dizini yok ama proje klasörü var ---
+# repo bunları "zaten klonlanmış" sanıp olmayan .git üzerinde komut çalıştırır
+# → "fatal: not a git repository" + 4/8/16/33 sn retry fırtınası.
+say "yetim çalışma ağaçları taranıyor"
+PLIST=""
+if command -v repo >/dev/null 2>&1 && repo list -p >/dev/null 2>&1; then
+    PLIST="$(mktemp)"; repo list -p > "$PLIST" 2>/dev/null || true
+elif [ -f .repo/project.list ]; then
+    PLIST=".repo/project.list"
+fi
+ORPHAN=0; CHECKED=0
+if [ -n "$PLIST" ]; then
+    while IFS= read -r proj; do
+        [ -n "$proj" ] || continue
+        CHECKED=$((CHECKED+1))
+        [ -d ".repo/projects/$proj.git" ] && continue
+        if [ -e "$proj" ]; then
+            ORPHAN=$((ORPHAN+1))
+            printf '   yetim: %s  (git dizini yok)\n' "$proj"
+            [ "$DRY" = 0 ] && rm -rf "$proj"
+        fi
+    done < "$PLIST"
+    [ "$PLIST" != ".repo/project.list" ] && rm -f "$PLIST"
+    ok "$CHECKED proje kontrol edildi, $ORPHAN yetim çalışma ağacı"
+else
+    warn "proje listesi alınamadı (repo list -p başarısız) — yetim taraması atlandı"
+fi
+
 say "bozuk proje dizinleri taranıyor"
 BROKEN=0; TOTAL=0
 while IFS= read -r g; do
