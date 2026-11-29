@@ -99,6 +99,32 @@ else
     warn "proje listesi alınamadı (repo list -p başarısız) — yetim taraması atlandı"
 fi
 
+# --- 1b) dosya sisteminden bağımsız tarama: .git DOSYASI hedefi yoksa proje yetim ---
+# (repo list -p bazen yalnızca bir kısmını döndürür; bu tarama tamdır)
+say "'.git' işaretçileri taranıyor (tam tarama)"
+STALE=0
+while IFS= read -r gf; do
+    tgt=$(sed -n 's/^gitdir: //p' "$gf" 2>/dev/null | head -1)
+    [ -n "$tgt" ] || continue
+    case "$tgt" in /*) ;; *) tgt="$(cd "$(dirname "$gf")" && pwd)/$tgt" ;; esac
+    if [ ! -d "$tgt" ]; then
+        STALE=$((STALE+1))
+        printf '   bayat işaretçi: %s → %s\n' "${gf#./}" "${tgt#$PWD/}"
+        [ "$DRY" = 0 ] && rm -rf "$(dirname "$gf")"
+    fi
+done < <(find . -path ./.repo -prune -o -name .git -type f -print 2>/dev/null)
+ok "$STALE bayat .git işaretçisi temizlendi"
+
+# --- 1c) boş (initialize edilmemiş) git dizinleri ---
+EMPTY=0
+while IFS= read -r g; do
+    if [ ! -e "$g/HEAD" ] && [ ! -d "$g/objects" ]; then
+        EMPTY=$((EMPTY+1)); printf '   boş git dizini: %s\n' "${g#./}"
+        [ "$DRY" = 0 ] && rm -rf "$g"
+    fi
+done < <(find .repo/projects -name '*.git' -type d 2>/dev/null)
+ok "$EMPTY boş git dizini temizlendi"
+
 say "bozuk proje dizinleri taranıyor"
 BROKEN=0; TOTAL=0
 while IFS= read -r g; do
