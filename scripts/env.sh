@@ -12,16 +12,36 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ROOT
-export WORK="${WORK:-$ROOT/.work}"
+
+# WORK/OUT script'in konumuna GÖRE türetilmez: kit ~/a15-kit2'de, kaynak
+# ~/infinity-x'te durur; script hangi dizinden çağrılırsa çağrılsın aynı yeri
+# göstermeli (08-wsl-build.sh / 10-durum.sh ile aynı varsayılan).
+export WORK="${WORK:-$HOME/a15-work}"
+export OUT="${OUT:-$HOME/a15-out}"
 export SRC="${SRC:-$HOME/infinity-x}"
-export OUT="${OUT:-$ROOT/.out}"
 
 export DEVICE=a15
 export VENDOR=samsung
 export PRODUCT=infinity_a15
 
 # Stok yazılım (Drive: PixelOSA155F / infinityX-A155F)
-export STOCK_ZIP="${STOCK_ZIP:-$WORK/stock/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip}"
+# STOCK_ZIP verilmemişse bilinen yerlerde A155F zip'i aranır (dosya adı
+# " adlı dosyanın kopyası" gibi sonekler taşıyabildiği için glob kullanılır).
+find_stock_zip() {
+    local d hit
+    for d in "$WORK/stock" "$WORK" "$HOME/a15-in" "$HOME/a15-work" \
+             /mnt/c/a15 /mnt/c/Users/*/Downloads; do
+        [ -d "$d" ] || continue
+        hit="$(find "$d" -maxdepth 1 -type f -iname '*A155F*.zip' -print -quit 2>/dev/null || true)"
+        if [ -n "$hit" ]; then printf '%s' "$hit"; return 0; fi
+    done
+    return 1
+}
+if [ -z "${STOCK_ZIP:-}" ]; then
+    STOCK_ZIP="$(find_stock_zip || true)"
+    [ -n "$STOCK_ZIP" ] || STOCK_ZIP="$WORK/stock/SAMFW.COM_SM-A155F_XSG_A155FXXS7CYG4_fac.zip"
+fi
+export STOCK_ZIP
 export STOCK_BUILD="${STOCK_BUILD:-A155FXXS7CYG4}"
 
 # Infinity-X 17 GSI (kaynak derlemesi yapmadan hızlı yol)
