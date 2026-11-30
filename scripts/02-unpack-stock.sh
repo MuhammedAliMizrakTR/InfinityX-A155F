@@ -70,10 +70,11 @@ if [ ! -f "$AP_PLAIN" ]; then
             md5rc=$?
             set -e
             case "$md5rc" in
-                0) printf '%s\n' "$apid" > "$ST/ap/.md5.ok" ;;
+                # 0 = doğrulandı, 2 = kuyrukta hash yok (biçim böyle) → ikisi de
+                # önbelleğe yazılır, tekrar çalıştırmada 8 GB yeniden okunmaz
+                0|2) printf '%s\n' "$apid" > "$ST/ap/.md5.ok" ;;
                 1) c_ylw "devam ediliyor; tar/lz4 hatası çıkarsa zip'i yeniden indirin"
                    [ "$STRICT_MD5" = "1" ] && die "AP md5 eşleşmedi (--strict-md5)" ;;
-                *) : ;;   # hash yok / biçim tanınmadı → hata değil
             esac
         fi
     fi
