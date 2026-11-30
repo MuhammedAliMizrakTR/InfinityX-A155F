@@ -4,7 +4,14 @@
 # Stok firmware'i (SAMFW ..._fac.zip) açar, içinden AP tar'ını alır ve
 # vendor/odm/product/system_ext/system imajlarını çıkarır.
 #
-#   bash scripts/02-unpack-stock.sh [fac.zip yolu]
+#   bash scripts/02-unpack-stock.sh [fac.zip yolu] [--no-md5|--strict-md5]
+#
+#   --no-md5      AP doğrulamasını tamamen atla (en hızlı)
+#   --strict-md5  MD5 eşleşmezse öl (varsayılan: uyar + devam)
+#
+# Not: Samsung .tar.md5 içinde checksum listesi YOKTUR; MD5 dosyanın son
+# 16 baytında ikili durur, Odin ilk (size-16) baytı doğrular. `md5sum -c`
+# bu yüzden "no properly formatted checksum lines" verir — normaldir.
 #
 # Çıktı:
 #   $WORK/stock/ap/AP_*.tar.md5          (stok AP)
@@ -17,7 +24,44 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-ZIP="${1:-$STOCK_ZIP}"
+ZIP=""; STRICT_MD5="${STRICT_MD5:-0}"; SKIP_MD5="${SKIP_MD5:-0}"
+for a in "$@"; do
+    case "$a" in
+        --strict-md5) STRICT_MD5=1 ;;
+        --no-md5)     SKIP_MD5=1 ;;
+        -h|--help)    awk 'NR>1 && /^set -euo/{exit} NR>1' "$0"; exit 0 ;;
+        *)            [ -z "$ZIP" ] && ZIP="$a" ;;
+    esac
+done
+ZIP="${ZIP:-$STOCK_ZIP}"
+
+# Samsung .tar.md5 doğrulaması: dosyanın SONUNDA 16 bayt ikili MD5 durur
+# (Odin ilk size-16 baytı hash'ler). `md5sum -c` bu yüzden çalışmaz:
+# "no properly formatted checksum lines found".
+# Dönüş: 0 eşleşti, 1 eşleşmedi (bozuk indirme), 2 trailer yok / tanınmadı
+verify_tar_md5() {
+    local f="$1" sz head calc ascii calc32 tailzero
+    sz=$(stat -c%s "$f" 2>/dev/null) || return 2
+    [ "$sz" -gt 1048576 ] || return 2
+    # a) 16 bayt ikili trailer (Samsung/Odin biçimi)
+    head=$(tail -c 16 "$f" | od -An -v -tx1 | tr -d ' \n')
+    calc=$(head -c $((sz-16)) "$f" | md5sum | cut -d' ' -f1)
+    printf '    gömülü MD5 (son 16B)  : %s\n    hesaplanan (ilk %dB) : %s\n' \
+        "$head" $((sz-16)) "$calc"
+    [ "$head" = "$calc" ] && return 0
+    # b) 32 karakter ASCII trailer (bazı araçlar) — NUL'lar sessizce atılır
+    ascii=$( { tail -c 32 "$f" | tr -d '\000\r\n'; } 2>/dev/null )
+    if [[ "$ascii" =~ ^[0-9a-fA-F]{32}$ ]]; then
+        calc32=$(head -c $((sz-32)) "$f" | md5sum | cut -d' ' -f1)
+        printf '    gömülü MD5 (ascii)    : %s\n    hesaplanan (ilk %dB) : %s\n' \
+            "${ascii,,}" $((sz-32)) "$calc32"
+        if [ "${ascii,,}" = "$calc32" ]; then return 0; else return 1; fi
+    fi
+    # c) trailer hiç yok: düz tar sonu 1024 bayt sıfırdır → doğrulama anlamsız
+    tailzero=$(tail -c 1024 "$f" | od -An -v -tx1 | tr -d ' \n')
+    [[ "$tailzero" =~ ^0+$ ]] && return 2
+    return 1
+}
 [ -f "$ZIP" ] || die "stok zip bulunamadı: $ZIP (STOCK_ZIP=... ile verin)"
 
 need unzip   "apt install unzip"
@@ -42,30 +86,64 @@ c_grn "AP: $(basename "$AP_INNER")  ($(stat -c%s "$AP_INNER") bayt)"
 AP_PLAIN="$ST/ap/$(basename "${AP_INNER%.md5}")"
 mkdir -p "$ST/ap"
 if [ ! -f "$AP_PLAIN" ]; then
-    if [[ "$AP_INNER" == *.md5 ]]; then
-        c_ylw "md5 soneki doğrulanıyor (uzun sürer)"
-        ( cd "$(dirname "$AP_INNER")" && md5sum -c "$(basename "$AP_INNER")" ) || die "AP md5 doğrulaması başarısız"
-        # 8 GB'ı kopyalamak yerine hardlink (aynı dosya sistemi varsayımı)
-        ln -f "$AP_INNER" "$AP_PLAIN" 2>/dev/null || cp "$AP_INNER" "$AP_PLAIN"
-    else
-        cp "$AP_INNER" "$AP_PLAIN"
+    if [[ "$AP_INNER" == *.md5 && "$SKIP_MD5" != "1" ]]; then
+        apid="$(basename "$AP_INNER") $(stat -c%s "$AP_INNER")"
+        if [ -f "$ST/ap/.md5.ok" ] && [ "$(cat "$ST/ap/.md5.ok" 2>/dev/null)" = "$apid" ]; then
+            c_grn "md5 daha önce doğrulandı (.md5.ok)"
+        else
+            c_ylw "gömülü MD5 doğrulanıyor (8 GB okunur, ~1-3 dk)"
+            set +e; verify_tar_md5 "$AP_INNER"; md5rc=$?; set -e
+            case "$md5rc" in
+                0) c_grn "MD5 eşleşti"; printf '%s\n' "$apid" > "$ST/ap/.md5.ok" ;;
+                1) c_ylw "MD5 EŞLEŞMEDİ — indirme bozuk olabilir." ;;
+                *) c_ylw "MD5 trailer'ı tanınmadı (düz tar olabilir) — atlanıyor." ;;
+            esac
+            if [ "$md5rc" = "1" ] && [ "$STRICT_MD5" = "1" ]; then
+                die "AP md5 doğrulaması başarısız (--strict-md5). zip'i yeniden indirin."
+            fi
+            [ "$md5rc" = "1" ] && c_ylw "devam ediliyor; tar/lz4 hatası çıkarsa zip'i yeniden indirin (--strict-md5 ile sertleştirin)"
+        fi
     fi
+    # 8 GB'ı kopyalamak yerine hardlink (aynı dosya sistemi varsayımı)
+    ln -f "$AP_INNER" "$AP_PLAIN" 2>/dev/null || cp "$AP_INNER" "$AP_PLAIN"
 fi
 
 c_blu "== 3/5  AP üyeleri çıkarılıyor"
 mkdir -p "$ST/images"
-tar -tf "$AP_PLAIN" | sed 's/^/    /' | head -40
 
-extract_member() {
-    local want="$1" dest="$2"
-    if [ -f "$dest" ]; then return 0; fi
-    tar -xf "$AP_PLAIN" -C "$ST/images" "$want" 2>/dev/null || return 1
-    mv "$ST/images/$want" "$dest"
+# NOT: 'tar -tf ... | head' KULLANILMAZ — pipefail + SIGPIPE script'i öldürür.
+LIST="$ST/ap/list.txt"
+if tar -tf "$AP_PLAIN" >"$LIST" 2>/dev/null; then
+    LISTER="tar"
+elif command -v 7z >/dev/null 2>&1 && 7z l -ba "$AP_PLAIN" 2>/dev/null \
+        | awk 'NF{print $NF}' >"$LIST"; then
+    LISTER="7z"
+else
+    die "AP tar okunamadı — indirme bozuk olabilir: $AP_PLAIN"
+fi
+echo "    ($LISTER ile okundu, $(wc -l <"$LIST") üye)"
+head -40 "$LIST" | sed 's/^/    /'
+
+# tar.md5'in sonundaki 16 bayt trailer bazı tar sürümlerinde hataya yol açar;
+# başarısız olursa 7z yedeği devreye girer.
+ap_extract() {   # $1 = üye adı
+    local m="$1"
+    [ -f "$ST/images/$m" ] && return 0
+    tar -xf "$AP_PLAIN" -C "$ST/images" "$m" 2>/dev/null && return 0
+    command -v 7z >/dev/null 2>&1 || return 1
+    ( cd "$ST/images" && 7z x -y "$AP_PLAIN" "$m" >/dev/null 2>&1 )
 }
 for m in boot.img.lz4 boot.img vendor_boot.img.lz4 vendor_boot.img dtbo.img.lz4 dtbo.img \
-         recovery.img.lz4 recovery.img super.img.lz4 super.img vbmeta.img vbmeta_system.img.lz4 vbmeta_system.img; do
-    tar -xf "$AP_PLAIN" -C "$ST/images" "$m" 2>/dev/null || true
+         recovery.img.lz4 recovery.img super.img.lz4 super.img vbmeta.img \
+         vbmeta_system.img.lz4 vbmeta_system.img; do
+    ap_extract "$m" || true
 done
+for f in "$ST"/images/*.lz4; do
+    [ -e "$f" ] || continue
+    c_ylw "lz4 açılıyor: $(basename "$f")"
+    lz4 -d -f "$f" "${f%.lz4}" >/dev/null 2>&1 || die "lz4 açılamadı: $f"
+done
+ls -la "$ST/images"
 for f in "$ST"/images/*.lz4; do
     [ -e "$f" ] || continue
     c_ylw "lz4 açılıyor: $(basename "$f")"

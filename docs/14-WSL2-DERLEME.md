@@ -142,6 +142,7 @@ Seçenekler: `--jobs 8`, `--gapps false`, `--kernel-variant stock|bakasu|kernels
 | `error: external/jdk ...` / java sürümü | `sudo apt install openjdk-21-jdk` ve `sudo update-alternatives --config java` → 21 |
 | `curl: (6) Could not resolve host` | WSL'de DNS: `sudo sh -c 'echo "nameserver 1.1.1.1" > /etc/resolv.conf'` |
 | Derleme bitiyor ama `super.img` yok | Normal: `--package` aşaması `05-make-super.py` ile üretir |
+| `md5sum: ... no properly formatted checksum lines found` | Normal — Samsung `.tar.md5` içinde checksum **listesi** yok, MD5 dosyanın **son 16 baytında ikili** durur. Script bunu kendisi doğrular; bu satır eski sürümden kalma. Doğrulamayı atlamak için `--no-md5`, bozuk indirmede sert durmak için `--strict-md5` |
 | `lpmake bulunamadı` | `~/bin/lpmake` yok → `07-wsl-setup.sh` tekrar çalıştır (internet gerekir) |
 
 Yardım isterken şunları gönder: `tail -60 ~/a15-logs/build.log` ve
