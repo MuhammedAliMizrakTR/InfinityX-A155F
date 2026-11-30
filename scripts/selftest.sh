@@ -133,6 +133,21 @@ python3 "$ROOT/scripts/verify-tar-md5.py" "$TT/bad.md5" >/dev/null 2>&1
 [ "$?" -eq 1 ] && ok "bozuk hash → eşleşmedi (rc=1)" || bad "bozuk hash yakalanmadı"
 rm -rf "$TT"
 
+# ---------------------------------------------------------------------------
+echo "== 9) bölüm açma kütüphanesi"
+bash -n "$ROOT/scripts/lib/populate-parts.sh" && ok "populate-parts.sh sözdizimi" \
+    || bad "populate-parts.sh bozuk"
+PW="$(mktemp -d)"
+mkdir -p "$PW/stock/mnt/vendor/lib"
+echo x > "$PW/stock/mnt/vendor/lib/a.so"
+out="$(WORK="$PW" bash "$ROOT/scripts/02-unpack-stock.sh" --populate-only 2>&1)"
+if printf '%s' "$out" | grep -q 'BÖLÜM' && printf '%s' "$out" | grep -q 'vendor.*✓ açık'; then
+    ok "02 --populate-only: zip olmadan tablo + açık bölüm tespiti"
+else
+    bad "02 --populate-only beklenen çıktıyı vermedi"; printf '%s\n' "$out" | tail -12
+fi
+rm -rf "$PW"
+
 echo
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
