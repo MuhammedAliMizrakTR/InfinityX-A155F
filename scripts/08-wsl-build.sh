@@ -48,6 +48,13 @@ say()  { printf '\n\033[1;36m═══ %s ═══\033[0m\n' "$*"; }
 ok()   { printf '\033[32m✓ %s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
 die()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+# Aşama başarısız olduğunda log'un kuyruğunu ekrana basar: aksi halde tmux
+# oturumu sessizce '[exited]' oluyor ve sebep görünmüyordu.
+die_log() {   # $1 = log dosyası, $2 = açıklama
+    printf '\n\033[33m--- %s: son 20 satır ---\033[0m\n' "$(basename "$1")" >&2
+    tail -n 20 "$1" >&2 2>/dev/null || true
+    die "$2 (tam log: $1)"
+}
 elapsed() { local s=$1; printf '%d dk %02d sn' $((s/60)) $((s%60)); }
 
 # her aşamada disk tablosu: VHDX şişmesini erken yakalamak için
@@ -168,18 +175,19 @@ unpack_stage() {
     local zip; zip="$(find_input '*_fac.zip')"
     [ -n "$zip" ] || die "stok zip yok: $IN_DIR/*_fac.zip"
     ok "girdi: $(basename "$zip") ($(du -h "$zip" | cut -f1))"
-    bash "$KIT/scripts/02-unpack-stock.sh" "$zip" 2>&1 | tee "$LOGDIR/unpack.log" \
-        || die "stok açma (log: $LOGDIR/unpack.log)"
+    bash "$KIT/scripts/02-unpack-stock.sh" "$zip" 2>&1 | tee "$LOGDIR/unpack.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/unpack.log" "stok açma"
     ok "imajlar: $WORK/stock/images"
 }
 
 blobs_stage() {
     say "2933 blob çıkarılıyor"
-    [ -d "$WORK/stock/mnt" ] || die "önce --unpack"
+    [ -d "$WORK/stock/mnt" ] || die "stok imajları açılmamış → bash $KIT/scripts/02-unpack-stock.sh"
+    [ -f "$WORK/stock/parts/vendor.img" ] || die "bölüm imajları yok ($WORK/stock/parts/*.img) → bash $KIT/scripts/02-unpack-stock.sh"
     # --strict YOK: APEX içindeki birkaç yol hiçbir stok imajda bulunmaz,
     # bu yüzden katı mod tüm derlemeyi iptal ediyordu. Eksik sayısına göre karar:
-    bash "$KIT/scripts/03-extract-blobs.sh" 2>&1 | tee "$LOGDIR/blobs.log" \
-        || die "blob çıkarma (log: $LOGDIR/blobs.log)"
+    bash "$KIT/scripts/03-extract-blobs.sh" 2>&1 | tee "$LOGDIR/blobs.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/blobs.log" "blob çıkarma"
     local miss
     miss=$(grep -o 'eksik: [0-9]*' "$LOGDIR/blobs.log" | tail -1 | tr -dc '0-9')
     if [ "${miss:-0}" -gt 150 ]; then
@@ -214,8 +222,8 @@ build_stage() {
     set -u
     command -v m >/dev/null || die "m komutu yok — envsetup yüklenmedi"
     local t0=$SECONDS
-    WITH_GAPPS="$WITH_GAPPS" m bacon -j"$JOBS" 2>&1 | tee "$LOGDIR/build.log" \
-        || die "derleme (log: $LOGDIR/build.log — son 40 satır: tail -40 $LOGDIR/build.log)"
+    WITH_GAPPS="$WITH_GAPPS" m bacon -j"$JOBS" 2>&1 | tee "$LOGDIR/build.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/build.log" "derleme"
     ok "derleme bitti: $(elapsed $((SECONDS-t0)))"
     ls -la out/target/product/a15/*.zip 2>/dev/null | tail -3
 }
@@ -248,11 +256,30 @@ package_stage() {
 
     local out_ap="$OUT/AP_SM-A155F_InfinityX-A17_${KERNEL_VARIANT}_$(date +%Y%m%d).tar"
     python3 "$KIT/scripts/05-make-ap-tar.py" --images "$img" --stock-ap "$stock_ap" --out "$out_ap" \
-        2>&1 | tee "$LOGDIR/package.log" || die "AP tar (log: $LOGDIR/package.log)"
+        2>&1 | tee "$LOGDIR/package.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/package.log" "AP tar"
     grep -q 'VERDICT: clean' "$out_ap.audit.txt" || warn "audit temiz değil — $out_ap.audit.txt"
     ok "AP tar: $out_ap  ($(du -h "$out_ap" | cut -f1))"
     echo "   sha256: $(sha256sum "$out_ap" | cut -d' ' -f1)"
 }
+
+# --- ortam/durum özeti: hata alsak bile ilk bakışta durum görünsün --------
+printf '\033[36m%s\033[0m\n' "ortam"
+printf '  KIT=%s\n  SRC=%s\n  WORK=%s\n  OUT=%s\n  JOBS=%s\n' \
+    "$KIT" "$SRC" "$WORK" "$OUT" "$JOBS"
+p_img=0; m_open=0
+for _p in system system_ext product vendor odm vendor_dlkm; do
+    [ -f "$WORK/stock/parts/$_p.img" ] && p_img=$((p_img+1))
+    [ -n "$(ls -A "$WORK/stock/mnt/$_p" 2>/dev/null)" ] && m_open=$((m_open+1))
+done
+printf '  stok: parts=%s/6 imaj, mnt=%s/6 açık, AP tar=%s\n' "$p_img" "$m_open" \
+    "$(find "$WORK/stock/ap" -maxdepth 1 -name 'AP_*.tar' -print -quit 2>/dev/null | wc -l)"
+printf '  disk: %sGB boş\n' "$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')"
+if [ "$m_open" -eq 0 ]; then
+    printf '\033[33m! mnt boş → blob çıkarma çalışmaz. Önce:\033[0m\n'
+    printf '    sudo apt install -y erofs-utils e2fsprogs p7zip-full\n'
+    printf '    bash %s --populate-only\n' "$KIT/scripts/02-unpack-stock.sh"
+fi
 
 for st in "${STAGES[@]}"; do
     case "$st" in
