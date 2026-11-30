@@ -113,6 +113,26 @@ python3 -m py_compile "$ROOT/cloud/drive-upload.py" "$ROOT/cloud/status-page.py"
 bash -n "$ROOT/cloud/remote-build.sh" && bash -n "$ROOT/cloud/gen-userdata.sh" \
     && ok "bulut script sözdizimi" || bad "bulut script sözdizimi"
 
+# ---------------------------------------------------------------------------
+echo "== 8) Samsung .tar.md5 doğrulayıcı"
+TT="$(mktemp -d)"
+python3 - "$TT" <<'PYMD5'
+import hashlib, os, sys
+d = sys.argv[1]
+body = os.urandom(1 << 20)
+open(f"{d}/ok.md5", "wb").write(body + hashlib.md5(body).digest())
+open(f"{d}/notar.md5", "wb").write(body + bytes(1024) + b"AP_TEST.tar\n")
+open(f"{d}/bad.md5", "wb").write(body + os.urandom(16))
+PYMD5
+python3 "$ROOT/scripts/verify-tar-md5.py" "$TT/ok.md5" >/dev/null 2>&1 \
+    && ok "16B ikili kuyruk doğrulandı (rc=0)" || bad "geçerli kuyruk doğrulanamadı"
+python3 "$ROOT/scripts/verify-tar-md5.py" "$TT/notar.md5" >/dev/null 2>&1
+[ "$?" -eq 2 ] && ok "hash'siz kuyruk → atlandı (rc=2, ölümcül değil)" \
+    || bad "hash'siz kuyruk yanlış sınıflandırıldı"
+python3 "$ROOT/scripts/verify-tar-md5.py" "$TT/bad.md5" >/dev/null 2>&1
+[ "$?" -eq 1 ] && ok "bozuk hash → eşleşmedi (rc=1)" || bad "bozuk hash yakalanmadı"
+rm -rf "$TT"
+
 echo
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

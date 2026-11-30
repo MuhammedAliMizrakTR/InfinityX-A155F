@@ -35,33 +35,6 @@ for a in "$@"; do
 done
 ZIP="${ZIP:-$STOCK_ZIP}"
 
-# Samsung .tar.md5 doğrulaması: dosyanın SONUNDA 16 bayt ikili MD5 durur
-# (Odin ilk size-16 baytı hash'ler). `md5sum -c` bu yüzden çalışmaz:
-# "no properly formatted checksum lines found".
-# Dönüş: 0 eşleşti, 1 eşleşmedi (bozuk indirme), 2 trailer yok / tanınmadı
-verify_tar_md5() {
-    local f="$1" sz head calc ascii calc32 tailzero
-    sz=$(stat -c%s "$f" 2>/dev/null) || return 2
-    [ "$sz" -gt 1048576 ] || return 2
-    # a) 16 bayt ikili trailer (Samsung/Odin biçimi)
-    head=$(tail -c 16 "$f" | od -An -v -tx1 | tr -d ' \n')
-    calc=$(head -c $((sz-16)) "$f" | md5sum | cut -d' ' -f1)
-    printf '    gömülü MD5 (son 16B)  : %s\n    hesaplanan (ilk %dB) : %s\n' \
-        "$head" $((sz-16)) "$calc"
-    [ "$head" = "$calc" ] && return 0
-    # b) 32 karakter ASCII trailer (bazı araçlar) — NUL'lar sessizce atılır
-    ascii=$( { tail -c 32 "$f" | tr -d '\000\r\n'; } 2>/dev/null )
-    if [[ "$ascii" =~ ^[0-9a-fA-F]{32}$ ]]; then
-        calc32=$(head -c $((sz-32)) "$f" | md5sum | cut -d' ' -f1)
-        printf '    gömülü MD5 (ascii)    : %s\n    hesaplanan (ilk %dB) : %s\n' \
-            "${ascii,,}" $((sz-32)) "$calc32"
-        if [ "${ascii,,}" = "$calc32" ]; then return 0; else return 1; fi
-    fi
-    # c) trailer hiç yok: düz tar sonu 1024 bayt sıfırdır → doğrulama anlamsız
-    tailzero=$(tail -c 1024 "$f" | od -An -v -tx1 | tr -d ' \n')
-    [[ "$tailzero" =~ ^0+$ ]] && return 2
-    return 1
-}
 [ -f "$ZIP" ] || die "stok zip bulunamadı: $ZIP (STOCK_ZIP=... ile verin)"
 
 need unzip   "apt install unzip"
@@ -91,17 +64,17 @@ if [ ! -f "$AP_PLAIN" ]; then
         if [ -f "$ST/ap/.md5.ok" ] && [ "$(cat "$ST/ap/.md5.ok" 2>/dev/null)" = "$apid" ]; then
             c_grn "md5 daha önce doğrulandı (.md5.ok)"
         else
-            c_ylw "gömülü MD5 doğrulanıyor (8 GB okunur, ~1-3 dk)"
-            set +e; verify_tar_md5 "$AP_INNER"; md5rc=$?; set -e
+            c_ylw "kuyruktaki MD5 doğrulanıyor (8 GB, tek geçiş ~30-90 sn)"
+            set +e
+            python3 "$ROOT/scripts/verify-tar-md5.py" "$AP_INNER"
+            md5rc=$?
+            set -e
             case "$md5rc" in
-                0) c_grn "MD5 eşleşti"; printf '%s\n' "$apid" > "$ST/ap/.md5.ok" ;;
-                1) c_ylw "MD5 EŞLEŞMEDİ — indirme bozuk olabilir." ;;
-                *) c_ylw "MD5 trailer'ı tanınmadı (düz tar olabilir) — atlanıyor." ;;
+                0) printf '%s\n' "$apid" > "$ST/ap/.md5.ok" ;;
+                1) c_ylw "devam ediliyor; tar/lz4 hatası çıkarsa zip'i yeniden indirin"
+                   [ "$STRICT_MD5" = "1" ] && die "AP md5 eşleşmedi (--strict-md5)" ;;
+                *) : ;;   # hash yok / biçim tanınmadı → hata değil
             esac
-            if [ "$md5rc" = "1" ] && [ "$STRICT_MD5" = "1" ]; then
-                die "AP md5 doğrulaması başarısız (--strict-md5). zip'i yeniden indirin."
-            fi
-            [ "$md5rc" = "1" ] && c_ylw "devam ediliyor; tar/lz4 hatası çıkarsa zip'i yeniden indirin (--strict-md5 ile sertleştirin)"
         fi
     fi
     # 8 GB'ı kopyalamak yerine hardlink (aynı dosya sistemi varsayımı)
@@ -134,16 +107,10 @@ ap_extract() {   # $1 = üye adı
     ( cd "$ST/images" && 7z x -y "$AP_PLAIN" "$m" >/dev/null 2>&1 )
 }
 for m in boot.img.lz4 boot.img vendor_boot.img.lz4 vendor_boot.img dtbo.img.lz4 dtbo.img \
-         recovery.img.lz4 recovery.img super.img.lz4 super.img vbmeta.img \
-         vbmeta_system.img.lz4 vbmeta_system.img; do
+         recovery.img.lz4 recovery.img super.img.lz4 super.img \
+         vbmeta.img.lz4 vbmeta.img vbmeta_system.img.lz4 vbmeta_system.img; do
     ap_extract "$m" || true
 done
-for f in "$ST"/images/*.lz4; do
-    [ -e "$f" ] || continue
-    c_ylw "lz4 açılıyor: $(basename "$f")"
-    lz4 -d -f "$f" "${f%.lz4}" >/dev/null 2>&1 || die "lz4 açılamadı: $f"
-done
-ls -la "$ST/images"
 for f in "$ST"/images/*.lz4; do
     [ -e "$f" ] || continue
     c_ylw "lz4 açılıyor: $(basename "$f")"
@@ -173,16 +140,24 @@ else
     c_ylw "lpdump yok — super-metadata.json (Drive) kullanılacak"
 fi
 
-if [ ! -d "$ST/parts/vendor" ]; then
-    if command -v lpunpack >/dev/null 2>&1; then
-        mkdir -p "$ST/parts"
-        lpunpack -p system,vendor,odm,product,system_ext,vendor_dlkm "$RAW" "$ST/parts"
-    elif [ -x "$ROOT/tools/bin/lpunpack" ]; then
-        "$ROOT/tools/bin/lpunpack" "$RAW" "$ST/parts"
-    else
-        die "lpunpack yok. tools/README.md içindeki kurulumu izleyin."
+PARTS_WANT="system vendor odm product system_ext vendor_dlkm"
+if [ ! -f "$ST/parts/vendor.img" ]; then
+    if command -v lpunpack >/dev/null 2>&1; then LU=lpunpack
+    elif [ -x "$ROOT/tools/bin/lpunpack" ]; then LU="$ROOT/tools/bin/lpunpack"
+    else die "lpunpack yok. tools/README.md içindeki kurulumu izleyin."; fi
+    mkdir -p "$ST/parts"
+    # lpunpack -p TEK isim alır (virgülle liste vermek 'Could not find
+    # partition: a,b,c' hatası verir). Önce filtre yok, hepsi birden.
+    if ! "$LU" "$RAW" "$ST/parts" 2>&1 | tail -5; then
+        c_ylw "toplu çıkarma başarısız — tek tek deneniyor"
+        for p in $PARTS_WANT; do
+            "$LU" -p "$p" "$RAW" "$ST/parts" >/dev/null 2>&1 \
+                && c_grn "$p.img" || c_ylw "$p çıkarılamadı"
+        done
     fi
+    ls -la "$ST/parts" | head -12
 fi
+[ -f "$ST/parts/vendor.img" ] || die "bölümler çıkarılamadı ($ST/parts) — lpdump/super.img kontrol edin"
 
 c_blu "== 5/5  bölümler dosya sistemine açılıyor"
 
