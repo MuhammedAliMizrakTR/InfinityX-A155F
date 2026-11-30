@@ -150,6 +150,19 @@ sync_stage() {
     prebuilts_stage
 }
 
+sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyalar
+    mkdir -p "$SRC/device/samsung" "$SRC/vendor/samsung"
+    if command -v rsync >/dev/null 2>&1; then
+        rsync -a --delete "$KIT/vendor/samsung/a15/" "$SRC/vendor/samsung/a15/"
+        rsync -a --delete "$KIT/device/samsung/a15/" "$SRC/device/samsung/a15/"
+    else
+        rm -rf "$SRC/vendor/samsung/a15" "$SRC/device/samsung/a15"
+        cp -a "$KIT/vendor/samsung/a15" "$SRC/vendor/samsung/a15"
+        cp -a "$KIT/device/samsung/a15" "$SRC/device/samsung/a15"
+    fi
+    [ -d "$SRC/vendor/samsung/a15" ] || die "vendor ağacı $SRC'ye kopyalanamadı"
+}
+
 unpack_stage() {
     say "stok ROM açılıyor"
     local zip; zip="$(find_input '*_fac.zip')"
@@ -180,7 +193,10 @@ blobs_stage() {
         --stock "$WORK/stock/mnt" \
         --list  "$KIT/vendor/samsung/a15/proprietary-files.txt" \
         --report "$WORK/reports/blob-coverage.md" || warn "bazı blob'lar eksik (rapor: $WORK/reports)"
-    ok "blob'lar hazır: $SRC/vendor/samsung/a15/proprietary"
+    # 03, blob'ları KİT ağacına yazar; derleme $SRC'yi okur → senkronla.
+    # (Eskiden bu kopyalama yoktu: "hazır" yazıyordu ama $SRC/vendor boştu.)
+    sync_trees
+    ok "blob'lar hazır: $SRC/vendor/samsung/a15/proprietary ($(du -sh "$SRC/vendor/samsung/a15/proprietary" 2>/dev/null | cut -f1))"
 }
 
 build_stage() {

@@ -23,17 +23,29 @@
 #   lpunpack/lpdump: https://github.com/LonelyFool/lpunpack veya AOSP prebuilt
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+source "$ROOT/scripts/lib/populate-parts.sh"
 
-ZIP=""; STRICT_MD5="${STRICT_MD5:-0}"; SKIP_MD5="${SKIP_MD5:-0}"
+ZIP=""; STRICT_MD5="${STRICT_MD5:-0}"; SKIP_MD5="${SKIP_MD5:-0}"; POP_ONLY=0
 for a in "$@"; do
     case "$a" in
         --strict-md5) STRICT_MD5=1 ;;
         --no-md5)     SKIP_MD5=1 ;;
+        --populate-only) POP_ONLY=1 ;;
         -h|--help)    awk 'NR>1 && /^set -euo/{exit} NR>1' "$0"; exit 0 ;;
         *)            [ -z "$ZIP" ] && ZIP="$a" ;;
     esac
 done
 ZIP="${ZIP:-$STOCK_ZIP}"
+
+# --populate-only: stok zip'e hiç ihtiyaç yok (yalnız 5/5 adımı)
+if [ "$POP_ONLY" = "1" ]; then
+    ST="$WORK/stock"
+    c_blu "== 5/5  bölümler dosya sistemine açılıyor (--populate-only)"
+    populate_all
+    diagnose_mnt
+    c_grn "== bitti: $ST/mnt"
+    exit 0
+fi
 
 [ -f "$ZIP" ] || die "stok zip bulunamadı: $ZIP (STOCK_ZIP=... ile verin)"
 
@@ -162,65 +174,15 @@ fi
 
 c_blu "== 5/5  bölümler dosya sistemine açılıyor"
 
-# ROOT GEREKTİRMEYEN açma: mount → debugfs (ext4) → fsck.erofs → 7z
-# WSL2'de loop mount her zaman çalışmaz ve script sudo ile çağrılmayabilir.
-fs_kind() {
-    local m4 m2
-    m4=$(dd if="$1" bs=1 skip=1024 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
-    [ "$m4" = "e2e1f5e0" ] && { echo erofs; return; }
-    m2=$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
-    [ "$m2" = "53ef" ] && { echo ext4; return; }
-    echo bilinmiyor
-}
+# Root gerekmez: mount → debugfs (ext4) → fsck.erofs → 7z (scripts/lib altında)
+populate_all
+diagnose_mnt
 
-populate() {
-    local name="$1"
-    local img="$ST/parts/$name.img" dest="$ST/mnt/$name"
-    if [ ! -f "$img" ]; then c_ylw "$name.img yok (atlandı)"; return 0; fi
-    mkdir -p "$dest"
-    if [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
-        c_grn "$name: zaten açık ($(du -sh "$dest" | cut -f1))"; return 0
-    fi
-
-    local kind; kind="$(fs_kind "$img")"
-
-    # 1) root varsa en hızlısı: salt-okunur loop mount
-    if [ "$(id -u)" -eq 0 ] && mount -o ro,loop "$img" "$dest" 2>/dev/null; then
-        c_grn "$name: mount (root)"; return 0
-    fi
-    # 2) parolasız sudo varsa
-    if [ "$(id -u)" -ne 0 ] && sudo -n true 2>/dev/null \
-       && sudo -n mount -o ro,loop "$img" "$dest" 2>/dev/null; then
-        c_grn "$name: mount (sudo -n)"; return 0
-    fi
-    # 3) ext4 → debugfs (root gerekmez)
-    case "$kind" in
-        ext4|bilinmiyor)
-            if command -v debugfs >/dev/null 2>&1; then
-                c_ylw "$name: ext4 → debugfs ile açılıyor (~1-3 dk)"
-                debugfs -R "rdump / $dest" "$img" >/dev/null 2>&1 || true
-            fi ;;
-    esac
-    # 4) erofs → fsck.erofs
-    if [ -z "$(ls -A "$dest" 2>/dev/null)" ] && [ "$kind" = "erofs" ] \
-       && command -v fsck.erofs >/dev/null 2>&1; then
-        c_ylw "$name: erofs → fsck.erofs ile açılıyor"
-        fsck.erofs --extract="$dest" --overwrite "$img" >/dev/null 2>&1 || true
-    fi
-    # 5) son çare: 7z (ext4/erofs okur)
-    if [ -z "$(ls -A "$dest" 2>/dev/null)" ] && command -v 7z >/dev/null 2>&1; then
-        c_ylw "$name: 7z ile deneniyor"
-        7z x -y -o"$dest" "$img" >/dev/null 2>&1 || true
-    fi
-
-    if [ -z "$(ls -A "$dest" 2>/dev/null)" ]; then
-        c_ylw "$name: AÇILAMADI (fs=$kind). Çözüm: sudo apt install e2fsprogs erofs-utils p7zip-full"
-    else
-        c_grn "$name: $(du -sh "$dest" | cut -f1) açıldı"
-    fi
-}
-
-for p in system vendor odm product system_ext vendor_dlkm; do populate "$p"; done
+if [ "$(count_ready_parts)" -lt 4 ]; then
+    c_ylw "bazı bölümler açılamadı — gerekli araçlar:"
+    echo "    sudo apt install -y erofs-utils e2fsprogs p7zip-full"
+    echo "    sonra: bash scripts/02-unpack-stock.sh --populate-only"
+fi
 
 c_grn "== Stok ROM hazır: $ST"
 echo "   Sıradaki: bash scripts/03-extract-blobs.sh   (root gerekmez)"

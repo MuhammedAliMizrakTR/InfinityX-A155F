@@ -144,6 +144,7 @@ Seçenekler: `--jobs 8`, `--gapps false`, `--kernel-variant stock|bakasu|kernels
 | Derleme bitiyor ama `super.img` yok | Normal: `--package` aşaması `05-make-super.py` ile üretir |
 | `md5sum: ... no properly formatted checksum lines found` | Normal — Samsung `.tar.md5` içinde checksum **listesi** yok, MD5 dosyanın **son 16 baytında ikili** durur. Script bunu kendisi doğrular; bu satır eski sürümden kalma. Doğrulamayı atlamak için `--no-md5`, bozuk indirmede sert durmak için `--strict-md5` |
 | `Could not find partition: system,vendor,...` | Eski sürüm `lpunpack -p`'ye **virgüllü liste** veriyordu; `-p` tek isim alır. Güncel script önce filtresiz çıkarır, olmazsa tek tek dener |
+| `2933 blob eksik` + `vendor ağacı ... (4.0K)` | `$WORK/stock/mnt/*` boş = 5/5 adımı hiçbir bölümü açamadı (erofs araçları yok). `sudo apt install -y erofs-utils e2fsprogs p7zip-full` → `bash scripts/02-unpack-stock.sh --populate-only` → tabloda hepsi `✓ açık` olmalı |
 | `lpmake bulunamadı` | `~/bin/lpmake` yok → `07-wsl-setup.sh` tekrar çalıştır (internet gerekir) |
 
 Yardım isterken şunları gönder: `tail -60 ~/a15-logs/build.log` ve

@@ -10,6 +10,7 @@
 # Ön koşul: scripts/02-unpack-stock.sh çalışmış ve $WORK/stock/mnt/* mount edilmiş.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+source "$ROOT/scripts/lib/populate-parts.sh"
 
 LIST="$ROOT/vendor/$VENDOR/$DEVICE/proprietary-files.txt"
 DEST="$ROOT/vendor/$VENDOR/$DEVICE/proprietary"
@@ -28,6 +29,32 @@ while [ "$#" -gt 0 ]; do
 done
 
 PARTS=(system system_ext product vendor odm vendor_dlkm)
+
+# --- kendini onarma -------------------------------------------------------
+# 02'nin 5/5 adımı atlanmış/başarısız olmuşsa mnt/* boş olur ve TÜM blob'lar
+# "eksik" görünür. Burada önce eksik bölümler açılır; hâlâ boşsa anlaşılır
+# bir hata verilir (eskiden 2933 eksik yazıp geçiyordu).
+if [ "$DRY" != "1" ]; then
+    ready="$(count_ready_parts)"
+    total=0
+    for p in "${PARTS[@]}"; do [ -f "$ST/parts/$p.img" ] && total=$((total+1)); done
+    if [ "$ready" -lt "$total" ]; then
+        c_ylw "mnt ağaçları eksik ($ready/$total bölüm hazır) — açılmaya çalışılıyor"
+        populate_all
+        diagnose_mnt
+        ready="$(count_ready_parts)"
+    fi
+    if [ "$total" -eq 0 ]; then
+        die "stok bölüm imajları yok ($ST/parts/*.img).
+   Çözüm: bash scripts/02-unpack-stock.sh     (stok zip'i açar, lpunpack çalışır)"
+    fi
+    if [ "$ready" -eq 0 ]; then
+        die "stok bölümleri açılamadı → hiçbir blob kopyalanamaz.
+   Çözüm: sudo apt install -y erofs-utils e2fsprogs p7zip-full
+          bash scripts/02-unpack-stock.sh --populate-only
+          sonra tekrar: bash scripts/03-extract-blobs.sh"
+    fi
+fi
 find_src() {
     local rel="$1"
     local head="${rel%%/*}"
