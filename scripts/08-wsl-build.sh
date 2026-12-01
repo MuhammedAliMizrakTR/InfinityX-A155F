@@ -210,6 +210,10 @@ blobs_stage() {
 build_stage() {
     say "m bacon (WITH_GAPPS=$WITH_GAPPS, -j$JOBS)"
     [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
+    # SIRA ÖNEMLİ: önce kit ağaçlarını $SRC'ye eşitle (device.mk/BoardConfig
+    # düzeltmeleri buradan geçer), sonra prebuilts (boot.img) üret — aksi halde
+    # rsync --delete taze boot.img'i siler.
+    sync_trees
     [ -d "$SRC/vendor/samsung/a15/proprietary" ] || die "blob'lar yok (önce --blobs)"
     prebuilts_stage
     [ -f "$SRC/device/samsung/a15/prebuilts/boot.img" ] \

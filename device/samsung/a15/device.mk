@@ -5,6 +5,13 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
+# BoardConfig.mk'daki DEVICE_PATH product bağlamında GÖRÜNMEZ (board config
+# ayrı aşamada okunur). Burada tanımlanmazsa $(DEVICE_PATH)/... boş stringle
+# birleşip "/apps/SimGuard/..." gibi kaynak kökü dışı yol üretir ve soong patlar:
+#   error: module "soong_filesystem_creator": /apps/SimGuard/... outside of source root
+# LOCAL_PATH de product makefile'larında boş stringdir.
+DEVICE_PATH := device/samsung/a15
+
 # Güncellenebilir APEX'ler
 $(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
 
@@ -69,7 +76,7 @@ PRODUCT_PACKAGES += \
     init.recovery.samsung.rc
 
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/rootdir/etc/fstab.emmc:$(TARGET_COPY_OUT_RAMDISK)/fstab.emmc
+    $(DEVICE_PATH)/rootdir/etc/fstab.emmc:$(TARGET_COPY_OUT_RAMDISK)/fstab.emmc
 
 # Infinity-X / A155F özelleştirmeleri (SIM watchdog, IMS, biometri, kamera, güç)
 PRODUCT_PACKAGES += \
@@ -84,7 +91,7 @@ $(call inherit-product, vendor/samsung/a15/props/props.mk)
 # Soong
 # ---------------------------------------------------------------------------
 PRODUCT_SOONG_NAMESPACES += \
-    $(LOCAL_PATH)
+    $(DEVICE_PATH)
 
 # Proprietary
 $(call inherit-product, vendor/samsung/a15/a15-vendor.mk)
