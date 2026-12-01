@@ -21,7 +21,12 @@ WORK="${WORK:-$HOME/a15-work}"
 OUT="${OUT:-$HOME/a15-out}"
 IN_DIR="${IN_DIR:-$HOME/a15-in}"
 RAM_GB=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
-AUTO_JOBS=$(( RAM_GB * 2 / 5 )); [ "$AUTO_JOBS" -gt "$(nproc)" ] && AUTO_JOBS=$(nproc)
+SWAP_GB=$(( $(awk '/SwapTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
+# AOSP'de bir ninja işi tepe noktada ~3.5 GB ister; swap'a güvenmek build'i
+# öldürür (kernel OOM killer sessizce süreci alır: log'da hata görünmez,
+# sadece siso 'memory stall 1m/s' satırları kalır).
+AUTO_JOBS=$(( (RAM_GB + SWAP_GB / 2) / 4 ))
+[ "$AUTO_JOBS" -gt "$(nproc)" ] && AUTO_JOBS=$(nproc)
 [ "$AUTO_JOBS" -lt 4 ] && AUTO_JOBS=4
 JOBS="${JOBS:-$AUTO_JOBS}"
 WITH_GAPPS="${WITH_GAPPS:-true}"
@@ -60,6 +65,12 @@ elapsed() { local s=$1; printf '%d dk %02d sn' $((s/60)) $((s%60)); }
 
 # her aşamada disk tablosu: VHDX şişmesini erken yakalamak için
 space_report() {
+    printf '  bellek: %sGB RAM + %sGB swap (önerilen JOBS=%s, şu an %s)\n' \
+        "$RAM_GB" "$SWAP_GB" "$AUTO_JOBS" "$JOBS"
+    if pgrep -x soong_ui >/dev/null 2>&1 || pgrep -x ninja >/dev/null 2>&1 \
+       || pgrep -x siso >/dev/null 2>&1; then
+        printf '\033[33m  ! çalışan bir derleme var (pgrep) — ikinci derleme başlatma\033[0m\n'
+    fi
     local free; free=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
     printf '   disk: %s GB boş  |  ' "$free"
     for d in "$SRC/.repo" "$SRC/out" "$WORK" "$CCACHE_DIR" "$OUT"; do
@@ -193,8 +204,10 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
     local want have
     want="$(grep -cvE '^\s*(#|$)' "$KIT/vendor/samsung/a15/proprietary-files.txt" 2>/dev/null || echo 0)"
     have="$(find "$ven/proprietary" -type f 2>/dev/null | wc -l)"
-    if [ "$have" -ge $((want * 9 / 10)) ] && [ "$want" -gt 0 ]; then
-        chk 0 "blob'lar: $have dosya (liste $want)"
+    # %85 eşiği: APEX iç yolları ve manifest'te olup hiçbir stok imajda
+    # bulunmayan birkaç giriş normaldir (03 'eksik: N' raporuna bak).
+    if [ "$have" -ge $((want * 85 / 100)) ] && [ "$want" -gt 0 ]; then
+        chk 0 "blob'lar: $have dosya (liste $want, eksik ~$((want - have)))"
     else
         chk 1 "blob'lar: $have/$want dosya" "bash $KIT/scripts/03-extract-blobs.sh"
     fi
@@ -213,6 +226,25 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
     chk "$([ -f "$WORK/stock/parts/vendor.img" ] && echo 0 || echo 1)" "stok bölüm imajları" "bash $KIT/scripts/02-unpack-stock.sh"
     chk "$([ -n "$(ls -A "$WORK/stock/mnt/vendor" 2>/dev/null)" ] && echo 0 || echo 1)" "mnt açık (vendor)" "sudo apt install -y erofs-utils e2fsprogs p7zip-full; 02 --populate-only"
     chk "$([ -f "$WORK/stock/ap/$(ls "$WORK/stock/ap" 2>/dev/null | grep -m1 '^AP_.*\.tar$')" ] && echo 0 || echo 1)" "stok AP tar" "08 --unpack"
+
+    if [ "$SWAP_GB" -lt 16 ]; then
+        chk 1 "swap ${SWAP_GB}GB (<16GB) — derleme OOM ile sessizce ölebilir" \
+            "bash $KIT/scripts/07-wsl-setup.sh --swap 32G"
+    else
+        chk 0 "swap ${SWAP_GB}GB"
+    fi
+    printf '  RAM=%sGB → önerilen JOBS=%s (şu an %s)\n' "$RAM_GB" "$AUTO_JOBS" "$JOBS"
+    if [ "$JOBS" -gt "$AUTO_JOBS" ]; then
+        chk 1 "JOBS=$JOBS RAM'e göre fazla (OOM riski)" "JOBS=$AUTO_JOBS ile çalıştır"
+    else
+        chk 0 "JOBS=$JOBS (RAM'e uygun)"
+    fi
+    local oomc; oomc="$(dmesg 2>/dev/null | grep -ci 'out of memory\|oom-kill' || true)"
+    if [ "${oomc:-0}" -gt 0 ]; then
+        chk 1 "dmesg: ${oomc} OOM kaydı — derleme öldürülmüş olabilir" "JOBS=6 ile tekrar dene"
+    else
+        chk 0 "OOM kaydı yok"
+    fi
 
     local free; free=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
     chk "$([ "${free:-0}" -ge 200 ] && echo 0 || echo 1)" "boş disk: ${free}GB (>=200)" "m clean / ccache temizliği"
@@ -292,8 +324,24 @@ build_stage() {
     set -u
     command -v m >/dev/null || die "m komutu yok — envsetup yüklenmedi"
     local t0=$SECONDS
+    if [ "$JOBS" -gt "$AUTO_JOBS" ]; then
+        warn "JOBS=$JOBS RAM(${RAM_GB}GB)+swap(${SWAP_GB}GB) için fazla → $AUTO_JOBS kullanılacak"
+        JOBS="$AUTO_JOBS"
+    fi
     WITH_GAPPS="$WITH_GAPPS" m bacon -j"$JOBS" 2>&1 | tee "$LOGDIR/build.log"
-    [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/build.log" "derleme"
+    local brc=${PIPESTATUS[0]}
+    if [ "$brc" -ne 0 ]; then
+        # Sessiz ölüm (log'da error yok + süreç kayboldu) = OOM killer
+        if ! grep -qE 'error:|FAILED:|ninja: build stopped' "$LOGDIR/build.log" \
+           && grep -qE 'memory stall|trace_sys_linux' "$LOGDIR/build.log"; then
+            printf '\n\033[31m✗ derleme sessizce öldü — OOM killer imzası\033[0m\n'
+            printf '   RAM=%sGB swap=%sGB JOBS=%s → daha az iş ile tekrar dene:\n' \
+                "$RAM_GB" "$SWAP_GB" "$JOBS"
+            printf '     JOBS=6 bash %s --build --package\n' "$KIT/scripts/08-wsl-build.sh"
+            printf '   swap yoksa: bash %s --swap 32G\n' "$KIT/scripts/07-wsl-setup.sh"
+        fi
+        die_log "$LOGDIR/build.log" "derleme"
+    fi
     ok "derleme bitti: $(elapsed $((SECONDS-t0)))"
     ls -la out/target/product/a15/*.zip 2>/dev/null | tail -3
 }
