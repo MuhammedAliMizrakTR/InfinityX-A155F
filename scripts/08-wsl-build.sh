@@ -22,10 +22,12 @@ OUT="${OUT:-$HOME/a15-out}"
 IN_DIR="${IN_DIR:-$HOME/a15-in}"
 RAM_GB=$(( $(awk '/MemTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
 SWAP_GB=$(( $(awk '/SwapTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
-# AOSP'de bir ninja işi tepe noktada ~3.5 GB ister; swap'a güvenmek build'i
-# öldürür (kernel OOM killer sessizce süreci alır: log'da hata görünmez,
-# sadece siso 'memory stall 1m/s' satırları kalır).
-AUTO_JOBS=$(( (RAM_GB + SWAP_GB / 2) / 4 ))
+# AOSP'de bir ninja işi tepe noktada ~3.5 GB ister. Swap'ı RAM gibi saymak
+# ölümcül: kernel sürekli takas yapar (siso 'memory stall 1m/s') ve OOM killer
+# derlemeyi SESSİZCE öldürür — log'da hata satırı görünmez. Bu yüzden swap
+# yalnızca emniyet yastığı; iş sayısı RAM'e göre hesaplanır: RAM/4.
+AUTO_JOBS=$(( RAM_GB / 4 ))
+[ "$SWAP_GB" -ge 16 ] && [ "$RAM_GB" -ge 24 ] && AUTO_JOBS=$(( RAM_GB / 4 + 1 ))
 [ "$AUTO_JOBS" -gt "$(nproc)" ] && AUTO_JOBS=$(nproc)
 [ "$AUTO_JOBS" -lt 4 ] && AUTO_JOBS=4
 JOBS="${JOBS:-$AUTO_JOBS}"
