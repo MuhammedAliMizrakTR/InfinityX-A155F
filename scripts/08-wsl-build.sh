@@ -229,8 +229,8 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
     chk "$([ -n "$(ls -A "$WORK/stock/mnt/vendor" 2>/dev/null)" ] && echo 0 || echo 1)" "mnt açık (vendor)" "sudo apt install -y erofs-utils e2fsprogs p7zip-full; 02 --populate-only"
     chk "$([ -f "$WORK/stock/ap/$(ls "$WORK/stock/ap" 2>/dev/null | grep -m1 '^AP_.*\.tar$')" ] && echo 0 || echo 1)" "stok AP tar" "08 --unpack"
 
-    if [ "$SWAP_GB" -lt 16 ]; then
-        chk 1 "swap ${SWAP_GB}GB (<16GB) — derleme OOM ile sessizce ölebilir" \
+    if [ "$SWAP_GB" -lt 24 ]; then
+        chk 1 "swap ${SWAP_GB}GB (<24GB) — soong_build tek başına ~30GB istiyor" \
             "bash $KIT/scripts/07-wsl-setup.sh --swap 32G"
     else
         chk 0 "swap ${SWAP_GB}GB"
@@ -327,9 +327,15 @@ build_stage() {
     command -v m >/dev/null || die "m komutu yok — envsetup yüklenmedi"
     local t0=$SECONDS
     if [ "$JOBS" -gt "$AUTO_JOBS" ]; then
-        warn "JOBS=$JOBS RAM(${RAM_GB}GB)+swap(${SWAP_GB}GB) için fazla → $AUTO_JOBS kullanılacak"
+        warn "JOBS=$JOBS RAM(${RAM_GB}GB) için fazla → $AUTO_JOBS kullanılacak"
         JOBS="$AUTO_JOBS"
     fi
+    # soong_build Go ile yazılı ve -j'den BAĞIMSIZ olarak 30 GB'a kadar
+    # şişebiliyor (sahada: anon-rss 30 GB → oom-kill soong_build). Go 1.19+
+    # GOMEMLIMIT'i destekler: sınıra yaklaşınca GC'yi sıklaştırır, ölmez.
+    export GOGC="${GOGC:-40}"
+    export GOMEMLIMIT="${GOMEMLIMIT:-$(( RAM_GB * 2 / 3 ))GiB}"
+    printf '  soong: GOGC=%s GOMEMLIMIT=%s (JOBS=%s)\n' "$GOGC" "$GOMEMLIMIT" "$JOBS"
     WITH_GAPPS="$WITH_GAPPS" m bacon -j"$JOBS" 2>&1 | tee "$LOGDIR/build.log"
     local brc=${PIPESTATUS[0]}
     if [ "$brc" -ne 0 ]; then
@@ -340,7 +346,9 @@ build_stage() {
             printf '   RAM=%sGB swap=%sGB JOBS=%s → daha az iş ile tekrar dene:\n' \
                 "$RAM_GB" "$SWAP_GB" "$JOBS"
             printf '     JOBS=6 bash %s --build --package\n' "$KIT/scripts/08-wsl-build.sh"
-            printf '   swap yoksa: bash %s --swap 32G\n' "$KIT/scripts/07-wsl-setup.sh"
+            printf '   swap artır:  bash %s --swap 32G\n' "$KIT/scripts/07-wsl-setup.sh"
+            printf '   soong_build -j'den bağımsız 30GB'a çıkabilir; GOMEMLIMIT=%sGiB\n' \
+                "$(( RAM_GB * 2 / 3 ))"
         fi
         die_log "$LOGDIR/build.log" "derleme"
     fi

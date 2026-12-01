@@ -65,21 +65,34 @@ if [ "$RAM_GB" -lt 16 ]; then
     warn "16 GB altı RAM: derleme çok yavaşlar; --swap 32G ile takas ekleyin"
 fi
 # AOSP'de iş başına ~2-2,5 GB RAM gerekir; çekirdek sayısı tek başına yeterli değil
-JOBS=$(( RAM_GB * 2 / 5 ))
+# AOSP'de iş başına tepe noktada ~3.5 GB: RAM*2/5 formülü 29 GB'da 11 iş
+# veriyor ve soong_build ile birlikte OOM'a giriyor. RAM/4 (+swap varsa +1).
+SW_GB=$(( $(awk '/SwapTotal/{print $2}' /proc/meminfo) / 1024 / 1024 ))
+JOBS=$(( RAM_GB / 4 ))
+[ "$SW_GB" -ge 16 ] && [ "$RAM_GB" -ge 24 ] && JOBS=$(( RAM_GB / 4 + 1 ))
 [ "$JOBS" -gt "$CPUS" ] && JOBS=$CPUS
 [ "$JOBS" -gt 16 ] && JOBS=16
 [ "$JOBS" -lt 4 ] && JOBS=4
-ok "önerilen -j$JOBS  (RAM/2,5 kuralı; $CPUS çekirdek, ${RAM_GB} GB)"
+ok "önerilen -j$JOBS  (RAM/4 kuralı; $CPUS çekirdek, ${RAM_GB} GB RAM, ${SW_GB} GB swap)"
 
 if [ "$RAM_GB" -lt 32 ] && ! swapon --show | grep -q . ; then
     warn "takas yok ve RAM ${RAM_GB} GB < 32 GB → --swap 32G ile tekrar çalıştırmak OOM riskini düşürür"
 fi
 
 if [ -n "$DO_SWAP" ]; then
-    if swapon --show | grep -q '/swapfile'; then
-        ok "takas zaten var: $(swapon --show=NAME,SIZE --noheadings | head -1)"
+    CUR_SWAP_GB=0
+    [ -f /swapfile ] && CUR_SWAP_GB=$(( $(stat -c%s /swapfile) / 1024 / 1024 / 1024 ))
+    WANT_SWAP_GB=$(( ${DO_SWAP//[^0-9]/} * 1 ))
+    case "$DO_SWAP" in *G|*g) WANT_SWAP_GB=${DO_SWAP%[Gg]}; WANT_SWAP_GB=${WANT_SWAP_GB//[^0-9]/} ;; esac
+    if [ -f /swapfile ] && [ "${CUR_SWAP_GB:-0}" -ge "${WANT_SWAP_GB:-32}" ]; then
+        ok "takas zaten var: /swapfile ${CUR_SWAP_GB}GB ($(swapon --show=NAME,SIZE --noheadings | head -1))"
     else
         say "takas ekleniyor: $DO_SWAP"
+        # mevcut (küçük) swapfile aktifse önce kapat, yoksa fallocate başarısız olur
+        if [ -f /swapfile ] && swapon --show=NAME --noheadings | grep -q '/swapfile'; then
+            sudo swapoff /swapfile || warn "swapoff başarısız"
+            sudo rm -f /swapfile
+        fi
         if sudo fallocate -l "$DO_SWAP" /swapfile && sudo chmod 600 /swapfile \
            && sudo mkswap /swapfile >/dev/null && sudo swapon /swapfile; then
             grep -q '^/swapfile' /etc/fstab || \
