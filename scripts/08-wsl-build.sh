@@ -186,6 +186,16 @@ sync_stage() {
     prebuilts_stage
 }
 
+_wv_fill_arch() {   # $1=proje $2=kaynak apk → arm/arm64/x86/x86_64 eksiklerini doldur
+    local proj="$1" src="$2" a dst
+    for a in arm64 arm x86 x86_64; do
+        dst="$proj/prebuilt/$a/webview.apk"
+        [ -f "$dst" ] && [ "$(stat -c%s "$dst")" -gt 1000000 ] && continue
+        mkdir -p "$(dirname "$dst")"
+        cp -f "$src" "$dst" && warn "webview.apk → $a varyantına da kopyalandı"
+    done
+}
+
 ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does not exist
     local proj="$SRC/external/chromium-webview"
     local apk="$proj/prebuilt/arm64/webview.apk"
@@ -199,6 +209,7 @@ ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does
                 && git lfs pull >/dev/null 2>&1 ) || true
             if [ -f "$apk" ] && [ "$(stat -c%s "$apk")" -gt 1000000 ]; then
                 ok "webview.apk ← git lfs ($(stat -c%s "$apk") B)"
+                _wv_fill_arch "$proj" "$apk"
                 return 0
             fi
             warn "git lfs pull başarısız (ağ/yetki) → stok ROM APK'sı denenecek"
@@ -212,8 +223,12 @@ ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does
         mkdir -p "$(dirname "$apk")"
         cp -f "$stock" "$apk"
         ok "webview.apk ← stok ROM: $(basename "$stock") ($(stat -c%s "$apk") B)"
+        _wv_fill_arch "$proj" "$apk"
         return 0
     fi
+    # proje git deposu değilse (repo'nun .git'i kırık) buraya düşülür
+    [ -d "$proj" ] || warn "dizin yok: $proj (repo sync external/chromium-webview)"
+    warn "proje deposu yok → git lfs çalıştırılamıyor"
     die "webview.apk temin edilemedi: $apk
    Seçenekler:
      1) sudo apt install -y git-lfs && cd $proj && git lfs pull
