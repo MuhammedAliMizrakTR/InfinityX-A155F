@@ -148,6 +148,15 @@ else
 fi
 rm -rf "$PW"
 
+DW="$(mktemp -d)"
+out="$(WORK="$DW" timeout 60 bash "$ROOT/scripts/08-wsl-build.sh" --doctor 2>&1 || true)"
+if printf '%s' "$out" | grep -q 'teşhis' && printf '%s' "$out" | grep -q 'kaynak ağacı'; then
+    ok "08 --doctor: teşhis tablosu üretiliyor"
+else
+    bad "08 --doctor çalışmadı"; printf '%s\n' "$out" | tail -10
+fi
+rm -rf "$DW"
+
 echo
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

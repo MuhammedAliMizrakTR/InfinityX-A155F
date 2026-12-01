@@ -9,6 +9,7 @@
 #   bash scripts/08-wsl-build.sh --blobs       # 2933 blob + denetim
 #   bash scripts/08-wsl-build.sh --build       # lunch + m bacon
 #   bash scripts/08-wsl-build.sh --package     # super.img + AP tar
+#   bash scripts/08-wsl-build.sh --doctor      # 5 sn'lik teşhis (hiçbir şey kurmaz)
 #
 # Her aşama kaldığı yerden devam eder; tekrar çalıştırmak güvenlidir.
 # Ortam değişkenleri: SRC (kaynak ağacı), WORK, OUT, KIT, JOBS, WITH_GAPPS, KERNEL_VARIANT
@@ -33,7 +34,7 @@ STAGES=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) STAGES=(sync unpack blobs build package); shift ;;
-        --sync|--unpack|--blobs|--build|--package) STAGES+=("${1#--}"); shift ;;
+        --sync|--unpack|--blobs|--build|--package|--doctor) STAGES+=("${1#--}"); shift ;;
         --jobs) JOBS="$2"; shift 2 ;;
         --gapps) WITH_GAPPS="$2"; shift 2 ;;
         --kernel-variant) KERNEL_VARIANT="$2"; shift 2 ;;
@@ -170,6 +171,71 @@ sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyala
     [ -d "$SRC/vendor/samsung/a15" ] || die "vendor ağacı $SRC'ye kopyalanamadı"
 }
 
+doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
+    say "teşhis"
+    local bad=0
+    chk() {  # $1=durum(0/1) $2=etiket $3=çözüm
+        if [ "$1" -eq 0 ]; then printf '\033[32m  ✓ %s\033[0m\n' "$2"
+        else printf '\033[31m  ✗ %s\033[0m\n' "$2"; [ -n "$3" ] && printf '      → %s\n' "$3"
+             bad=$((bad+1)); fi
+    }
+    chk $([ -d "$SRC/build" ] && echo 0 || echo 1) "kaynak ağacı: $SRC/build" "bash $KIT/scripts/08-wsl-build.sh --sync"
+
+    local dev="$SRC/device/samsung/a15" ven="$SRC/vendor/samsung/a15"
+    chk $([ -d "$dev" ] && echo 0 || echo 1) "cihaz ağacı: device/samsung/a15" "08 --blobs (sync_trees) veya elle kopyala"
+    chk $([ -d "$ven" ] && echo 0 || echo 1) "vendor ağacı: vendor/samsung/a15" "08 --blobs"
+    if [ -d "$dev" ]; then
+        grep -q '^DEVICE_PATH := device/samsung/a15' "$dev/device.mk" \
+            && chk 0 "device.mk: DEVICE_PATH tanımlı" \
+            || chk 1 "device.mk: DEVICE_PATH YOK (soong '/apps/...' hatası)" "kit'i güncelle (git checkout FETCH_HEAD)"
+    fi
+
+    local want have
+    want="$(grep -cvE '^\s*(#|$)' "$KIT/vendor/samsung/a15/proprietary-files.txt" 2>/dev/null || echo 0)"
+    have="$(find "$ven/proprietary" -type f 2>/dev/null | wc -l)"
+    if [ "$have" -ge $((want * 9 / 10)) ] && [ "$want" -gt 0 ]; then
+        chk 0 "blob'lar: $have dosya (liste $want)"
+    else
+        chk 1 "blob'lar: $have/$want dosya" "bash $KIT/scripts/03-extract-blobs.sh"
+    fi
+
+    local pre="$dev/prebuilts"
+    if [ -f "$pre/boot.img" ] && [ "$(stat -c%s "$pre/boot.img")" -gt 10000000 ]; then
+        chk 0 "prebuilts/boot.img ($(stat -c%s "$pre/boot.img") B)"
+    else
+        chk 1 "prebuilts/boot.img yok/çok küçük" "kernel tar'ı ~/a15-in içine koy (07 --kernel)"
+    fi
+
+    local jv=1; command -v java >/dev/null 2>&1 && java -version 2>&1 | head -1 | grep -q '\"21' && jv=0
+    chk "$jv" "JDK 21" "sudo apt install openjdk-21-jdk"
+    chk "$(command -v lpmake >/dev/null 2>&1 && echo 0 || echo 1)" "lpmake" "bash $KIT/scripts/07-wsl-setup.sh"
+    chk "$(command -v lpunpack >/dev/null 2>&1 && echo 0 || echo 1)" "lpunpack" "bash $KIT/scripts/07-wsl-setup.sh"
+    chk "$([ -f "$WORK/stock/parts/vendor.img" ] && echo 0 || echo 1)" "stok bölüm imajları" "bash $KIT/scripts/02-unpack-stock.sh"
+    chk "$([ -n "$(ls -A "$WORK/stock/mnt/vendor" 2>/dev/null)" ] && echo 0 || echo 1)" "mnt açık (vendor)" "sudo apt install -y erofs-utils e2fsprogs p7zip-full; 02 --populate-only"
+    chk "$([ -f "$WORK/stock/ap/$(ls "$WORK/stock/ap" 2>/dev/null | grep -m1 '^AP_.*\.tar$')" ] && echo 0 || echo 1)" "stok AP tar" "08 --unpack"
+
+    local free; free=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
+    chk "$([ "${free:-0}" -ge 200 ] && echo 0 || echo 1)" "boş disk: ${free}GB (>=200)" "m clean / ccache temizliği"
+
+    say "son loglar"
+    local any=0 f
+    for f in build blobs unpack package; do
+        [ -f "$LOGDIR/$f.log" ] || continue
+        any=1
+        printf '\n\033[33m--- %s.log (son 12 hata/hata yoksa son 8 satır) ---\033[0m\n' "$f"
+        local hits
+        hits="$(grep -En 'error:|ERROR|✗|HATA|FAILED|fatal:|ninja: build stopped' "$LOGDIR/$f.log" | tail -12)"
+        if [ -n "$hits" ]; then printf '%s\n' "$hits"; else tail -8 "$LOGDIR/$f.log"; fi
+    done
+    [ "$any" -eq 1 ] || printf '  (henüz log yok)\n'
+    if [ -f "$LOGDIR/all2.log" ]; then
+        printf '\n\033[33m--- all2.log (son 8) ---\033[0m\n'; tail -8 "$LOGDIR/all2.log"
+    fi
+    echo
+    if [ "$bad" -eq 0 ]; then ok "her şey yerinde — derlemeye hazır"
+    else die "$bad eksik var (yukarıdaki → satırlarına bak)"; fi
+}
+
 unpack_stage() {
     say "stok ROM açılıyor"
     local zip; zip="$(find_input '*_fac.zip')"
@@ -289,6 +355,7 @@ for st in "${STAGES[@]}"; do
     case "$st" in
         build)   need_space 150 "m bacon" ;;
         package) need_space 45 "paketleme" ;;
+        doctor)  : ;;
     esac
     space_report
     case "$st" in
@@ -297,6 +364,7 @@ for st in "${STAGES[@]}"; do
         blobs)   blobs_stage ;;
         build)   build_stage ;;
         package) package_stage ;;
+        doctor)  doctor_stage ;;
         *) die "bilinmeyen aşama: $st" ;;
     esac
 done
