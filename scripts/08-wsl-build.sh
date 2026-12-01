@@ -186,6 +186,41 @@ sync_stage() {
     prebuilts_stage
 }
 
+ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does not exist
+    local proj="$SRC/external/chromium-webview"
+    local apk="$proj/prebuilt/arm64/webview.apk"
+    if [ -f "$apk" ] && [ "$(stat -c%s "$apk")" -gt 1000000 ]; then
+        return 0
+    fi
+    warn "webview.apk eksik/küçük (git-lfs dosyası) → düzeltiliyor"
+    if [ -d "$proj/.git" ] || [ -f "$proj/.git" ]; then
+        if git lfs version >/dev/null 2>&1; then
+            ( cd "$proj" && git lfs install --local >/dev/null 2>&1 \
+                && git lfs pull >/dev/null 2>&1 ) || true
+            if [ -f "$apk" ] && [ "$(stat -c%s "$apk")" -gt 1000000 ]; then
+                ok "webview.apk ← git lfs ($(stat -c%s "$apk") B)"
+                return 0
+            fi
+            warn "git lfs pull başarısız (ağ/yetki) → stok ROM APK'sı denenecek"
+        else
+            warn "git-lfs kurulu değil (sudo apt install -y git-lfs)"
+        fi
+    fi
+    local stock
+    stock="$(find "$WORK/stock/mnt" -type f -iname '*webview*.apk' -print -quit 2>/dev/null)"
+    if [ -n "$stock" ] && [ "$(stat -c%s "$stock")" -gt 1000000 ]; then
+        mkdir -p "$(dirname "$apk")"
+        cp -f "$stock" "$apk"
+        ok "webview.apk ← stok ROM: $(basename "$stock") ($(stat -c%s "$apk") B)"
+        return 0
+    fi
+    die "webview.apk temin edilemedi: $apk
+   Seçenekler:
+     1) sudo apt install -y git-lfs && cd $proj && git lfs pull
+     2) Stok ROM'da WebView APK'sı bulunamadı; stock mnt'nin açık olduğundan emin ol:
+        bash $KIT/scripts/02-unpack-stock.sh --populate-only"
+}
+
 sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyalar
     mkdir -p "$SRC/device/samsung" "$SRC/vendor/samsung"
     if command -v rsync >/dev/null 2>&1; then
@@ -216,6 +251,13 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
         grep -q '^DEVICE_PATH := device/samsung/a15' "$dev/device.mk" \
             && chk 0 "device.mk: DEVICE_PATH tanımlı" \
             || chk 1 "device.mk: DEVICE_PATH YOK (soong '/apps/...' hatası)" "kit'i güncelle (git checkout FETCH_HEAD)"
+    fi
+
+    local wv="$SRC/external/chromium-webview/prebuilt/arm64/webview.apk"
+    if [ -f "$wv" ] && [ "$(stat -c%s "$wv")" -gt 1000000 ]; then
+        chk 0 "webview.apk ($(stat -c%s "$wv") B)"
+    else
+        chk 1 "webview.apk eksik (git-lfs)" "sudo apt install -y git-lfs; cd $SRC/external/chromium-webview && git lfs pull"
     fi
 
     local want have
@@ -329,6 +371,7 @@ build_stage() {
     # düzeltmeleri buradan geçer), sonra prebuilts (boot.img) üret — aksi halde
     # rsync --delete taze boot.img'i siler.
     sync_trees
+    ensure_webview_apk
     [ -d "$SRC/vendor/samsung/a15/proprietary" ] || die "blob'lar yok (önce --blobs)"
     prebuilts_stage
     [ -f "$SRC/device/samsung/a15/prebuilts/boot.img" ] \
@@ -370,6 +413,7 @@ soong_stage() {   # yalnızca blueprint/soong ayrıştırma: "m nothing"
     say "soong bootstrap (m nothing) — 5-15 dk, bellek sınavı"
     [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
     sync_trees
+    ensure_webview_apk
     cd "$SRC" || die "cd $SRC"
     set +u
     # shellcheck disable=SC1091
