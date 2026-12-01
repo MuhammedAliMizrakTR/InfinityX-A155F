@@ -10,7 +10,7 @@ android_app {
     certificate: "platform",
     product_specific: false,
     system_ext_specific: false,
-    optimize: {
+    dex_preopt: {
         enabled: true,
     },
     aaptflags: [

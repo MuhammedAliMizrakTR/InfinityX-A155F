@@ -17,13 +17,14 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.telephony.PhoneStateListener;
 import android.telephony.ServiceState;
 import android.telephony.TelephonyManager;
 import android.util.Log;
@@ -40,7 +41,7 @@ public final class SimGuardService extends Service {
 
     private TelephonyManager mTelephony;
     private Handler mHandler;
-    private PhoneStateListener mListener;
+    private BroadcastReceiver mStateReceiver;
 
     private long mOutOfServiceSince = 0L;
     private long mLastCycleAt = 0L;
@@ -79,24 +80,39 @@ public final class SimGuardService extends Service {
             Log.w(TAG, "no TelephonyManager");
             return;
         }
-        mListener = new PhoneStateListener() {
+        // PhoneStateListener API 31'de deprecated; Android 17'de kaldırılma riski
+        // var. ACTION_SERVICE_STATE_CHANGED her sürümde public ve sabit.
+        mStateReceiver = new BroadcastReceiver() {
             @Override
-            public void onServiceStateChanged(ServiceState ss) {
-                boolean oos = ss != null
-                        && ss.getState() == ServiceState.STATE_OUT_OF_SERVICE;
-                if (oos && mOutOfServiceSince == 0L) {
-                    mOutOfServiceSince = SystemClock.elapsedRealtime();
-                    Log.w(TAG, "out of service — grace timer started");
-                } else if (!oos) {
-                    if (mOutOfServiceSince != 0L) {
-                        Log.i(TAG, "service restored");
-                    }
-                    mOutOfServiceSince = 0L;
+            public void onReceive(Context ctx, Intent intent) {
+                try {
+                    onServiceState(mTelephony.getServiceState());
+                } catch (Throwable t) {
+                    Log.w(TAG, "service state read failed", t);
                 }
             }
         };
-        //noinspection deprecation
-        mTelephony.listen(mListener, PhoneStateListener.LISTEN_SERVICE_STATE);
+        registerReceiver(mStateReceiver,
+                new IntentFilter(TelephonyManager.ACTION_SERVICE_STATE_CHANGED),
+                Context.RECEIVER_NOT_EXPORTED);
+        try {
+            onServiceState(mTelephony.getServiceState());
+        } catch (Throwable t) {
+            Log.w(TAG, "initial service state read failed", t);
+        }
+    }
+
+    private void onServiceState(ServiceState ss) {
+        boolean oos = ss != null && ss.getState() == ServiceState.STATE_OUT_OF_SERVICE;
+        if (oos && mOutOfServiceSince == 0L) {
+            mOutOfServiceSince = SystemClock.elapsedRealtime();
+            Log.w(TAG, "out of service — grace timer started");
+        } else if (!oos) {
+            if (mOutOfServiceSince != 0L) {
+                Log.i(TAG, "service restored");
+            }
+            mOutOfServiceSince = 0L;
+        }
     }
 
     @Override
@@ -188,9 +204,13 @@ public final class SimGuardService extends Service {
     @Override
     public void onDestroy() {
         mHandler.removeCallbacksAndMessages(null);
-        if (mTelephony != null && mListener != null) {
-            //noinspection deprecation
-            mTelephony.listen(mListener, PhoneStateListener.LISTEN_NONE);
+        if (mStateReceiver != null) {
+            try {
+                unregisterReceiver(mStateReceiver);
+            } catch (Throwable t) {
+                Log.w(TAG, "unregister failed", t);
+            }
+            mStateReceiver = null;
         }
         super.onDestroy();
     }
