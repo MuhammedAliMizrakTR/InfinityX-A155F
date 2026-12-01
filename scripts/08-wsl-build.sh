@@ -10,6 +10,7 @@
 #   bash scripts/08-wsl-build.sh --build       # lunch + m bacon
 #   bash scripts/08-wsl-build.sh --package     # super.img + AP tar
 #   bash scripts/08-wsl-build.sh --doctor      # 5 sn'lik teşhis (hiçbir şey kurmaz)
+#   bash scripts/08-wsl-build.sh --soong       # yalnız soong bootstrap (bellek sınavı)
 #
 # Her aşama kaldığı yerden devam eder; tekrar çalıştırmak güvenlidir.
 # Ortam değişkenleri: SRC (kaynak ağacı), WORK, OUT, KIT, JOBS, WITH_GAPPS, KERNEL_VARIANT
@@ -41,7 +42,7 @@ STAGES=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) STAGES=(sync unpack blobs build package); shift ;;
-        --sync|--unpack|--blobs|--build|--package|--doctor) STAGES+=("${1#--}"); shift ;;
+        --sync|--unpack|--blobs|--build|--package|--doctor|--soong) STAGES+=("${1#--}"); shift ;;
         --jobs) JOBS="$2"; shift 2 ;;
         --gapps) WITH_GAPPS="$2"; shift 2 ;;
         --kernel-variant) KERNEL_VARIANT="$2"; shift 2 ;;
@@ -63,6 +64,20 @@ die_log() {   # $1 = log dosyası, $2 = açıklama
     tail -n 20 "$1" >&2 2>/dev/null || true
     die "$2 (tam log: $1)"
 }
+# soong_build (Go) tek başına ~30 GB'a çıkabiliyor. GOMEMLIMIT sınıra yaklaşınca
+# GC'yi sıklaştırır; GOGC küçük = daha erken/daha sık GC = daha az RSS.
+# RAM < 32 GB makinelerde bu, build'in ölmesini engelleyen tek pratik yol.
+tune_go() {
+    GOGC="${GOGC:-25}"
+    if [ -z "${GOMEMLIMIT:-}" ]; then
+        local gb=$(( RAM_GB / 2 )); [ "$gb" -gt 12 ] && gb=12; [ "$gb" -lt 6 ] && gb=6
+        GOMEMLIMIT="${gb}GiB"
+    fi
+    export GOGC GOMEMLIMIT
+    printf '  soong: GOGC=%s GOMEMLIMIT=%s (RAM=%sGB swap=%sGB JOBS=%s)\n' \
+        "$GOGC" "$GOMEMLIMIT" "$RAM_GB" "$SWAP_GB" "$JOBS"
+}
+
 elapsed() { local s=$1; printf '%d dk %02d sn' $((s/60)) $((s%60)); }
 
 # her aşamada disk tablosu: VHDX şişmesini erken yakalamak için
@@ -330,12 +345,7 @@ build_stage() {
         warn "JOBS=$JOBS RAM(${RAM_GB}GB) için fazla → $AUTO_JOBS kullanılacak"
         JOBS="$AUTO_JOBS"
     fi
-    # soong_build Go ile yazılı ve -j'den BAĞIMSIZ olarak 30 GB'a kadar
-    # şişebiliyor (sahada: anon-rss 30 GB → oom-kill soong_build). Go 1.19+
-    # GOMEMLIMIT'i destekler: sınıra yaklaşınca GC'yi sıklaştırır, ölmez.
-    export GOGC="${GOGC:-40}"
-    export GOMEMLIMIT="${GOMEMLIMIT:-$(( RAM_GB * 2 / 3 ))GiB}"
-    printf '  soong: GOGC=%s GOMEMLIMIT=%s (JOBS=%s)\n' "$GOGC" "$GOMEMLIMIT" "$JOBS"
+    tune_go
     WITH_GAPPS="$WITH_GAPPS" m bacon -j"$JOBS" 2>&1 | tee "$LOGDIR/build.log"
     local brc=${PIPESTATUS[0]}
     if [ "$brc" -ne 0 ]; then
@@ -354,6 +364,24 @@ build_stage() {
     fi
     ok "derleme bitti: $(elapsed $((SECONDS-t0)))"
     ls -la out/target/product/a15/*.zip 2>/dev/null | tail -3
+}
+
+soong_stage() {   # yalnızca blueprint/soong ayrıştırma: "m nothing"
+    say "soong bootstrap (m nothing) — 5-15 dk, bellek sınavı"
+    [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
+    sync_trees
+    cd "$SRC" || die "cd $SRC"
+    set +u
+    # shellcheck disable=SC1091
+    source build/envsetup.sh >/dev/null
+    lunch infinity_a15-userdebug >/dev/null || die "lunch (cihaz ağacı hatalı)"
+    set -u
+    tune_go
+    local t0=$SECONDS
+    m nothing -j"$JOBS" 2>&1 | tee "$LOGDIR/soong.log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/soong.log" "soong bootstrap"
+    ok "soong geçti: $(elapsed $((SECONDS-t0))) — ayrıştırma belleğe sığdı"
+    echo "   şimdi tam derleme: JOBS=$JOBS bash $KIT/scripts/08-wsl-build.sh --build --package"
 }
 
 package_stage() {
@@ -413,7 +441,7 @@ for st in "${STAGES[@]}"; do
     case "$st" in
         build)   need_space 150 "m bacon" ;;
         package) need_space 45 "paketleme" ;;
-        doctor)  : ;;
+        doctor|soong) : ;;
     esac
     space_report
     case "$st" in
@@ -423,6 +451,7 @@ for st in "${STAGES[@]}"; do
         build)   build_stage ;;
         package) package_stage ;;
         doctor)  doctor_stage ;;
+        soong)   soong_stage ;;
         *) die "bilinmeyen aşama: $st" ;;
     esac
 done
