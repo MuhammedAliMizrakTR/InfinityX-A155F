@@ -211,3 +211,36 @@ sparseVhd=true
 `wsl --shutdown` çalışan derlemeyi kapatır ama `out/` korunur; `m bacon`
 kaldığı yerden devam eder (soong analizi ~10–20 dk yeniden). `--doctor` artık
 "WSL host RAM'inin neredeyse tamamını alıyor" kontrolünü de yapar.
+
+## Neden Windows hep "%99 dolu" görünüyor? (Vmmem / Mem Reduct)
+
+WSL2, Linux'a verdiği RAM'i Windows'ta **tek bir süreç** olarak gösterir:
+`Vmmem` / `vmmemWSL`. Boyutu = Linux VM'inin RAM'i. Yani:
+
+| Linux'ta | Windows'ta |
+|---|---|
+| `Mem total 30Gi used 30Gi` | `Vmmem ≈ 30 GB` → "in use 30/31.7 GB" |
+
+Bu bir sızıntı değil, **tasarımdır**: WSL2 VM'i büyür ve varsayılan olarak
+kendiliğinden küçülmez. `autoMemoryReclaim=gradual` ayarlanmışsa boşta ~5 dk
+sonra geri verir (WSL 2.0+).
+
+### Mem Reduct / "boş bellek temizleyici" derleme sırasında ZARARLI
+
+1. Temizleyici `Vmmem`'in çalışma setini kırpar → sayfalar Windows pagefile'ına
+   yazılır, "4 GB boşaldı" görünür.
+2. soong aynı sayfalara dokunur → Linux hemen geri fault eder (10–30 saniye).
+3. Net kazanç ~0; üstelik pagefile'dan geri okuma **derlemeyi yavaşlatır**.
+
+Gerçek çözüm: `.wslconfig`'de `memory=` tavanı (bkz. `16-wslconfig.sh`) +
+`autoMemoryReclaim=gradual`. Bu ayarlar **yalnız `wsl --shutdown` sonrası**
+etkili olur; derleme sürerken değiştirme.
+
+### `out` boyutu neden bazen AZALIYOR?
+
+`m bacon` sırasında `-329 MB/30s` gibi eksi değerler normaldir: soong/ninja
+bayat ara dosyaları silip yeniden üretir. Kilitlenme kriteri şudur:
+
+```
+10 dakika boyunca +0 MB   VE   log yaşı > 600 s
+```
