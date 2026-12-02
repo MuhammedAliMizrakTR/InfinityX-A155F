@@ -135,3 +135,23 @@ BT, Wi-Fi, GNSS, NFC, ses, ekran, DRM) ve eksik dosyaları bölüm bölüm liste
 - [ ] `03-extract-blobs.sh` "eksik: 0" dedi
 - [ ] `a15-vendor.mk` içinde `PRODUCT_COPY_FILES` sayısı **2933**
 - [ ] `verify-blobs.py` kamera kapsamı **%100**
+
+## Kapsam — ROM'a giren Samsung proprietary (2933 dosya)
+
+| Kategori | Sayı | Not |
+|---|---|---|
+| SIM / telephony / RIL | 37 | `rild`, `libmtk-ril.so`, `libsec-ril.so`; ayrıca `SimGuard` (privapp) |
+| Kamera | 596 | MTK isphal/atms/unihal, `camera.device@3.2/3.3-impl`, `libcameracustom`, arcsoft (MFNR/beauty/face/hand) |
+| Ses / codec | 357 | audio HAL, codec2 |
+| Sensör | 39 | sensors multihal |
+| VINTF manifest | 56 | 47 → `DEVICE_MANIFEST_FILE`, 9 → `ODM_MANIFEST_FILES` |
+| APK | 3 | TetheringResOverlay → `apks.mk` (BUILD_PREBUILT, PRESIGNED) |
+| Kopya (diğer) | 2874 | wifi/BT, NFC, thermal, power, display, keymaster… |
+| Kernel | 3 imaj | bakasu tar → `boot.img`, `dtbo.img`, `vendor_boot.img` (MTK modülleri vendor ramdisk'te) |
+
+Dağıtım yolu: `vendor/samsung/a15/proprietary/` → `PRODUCT_COPY_FILES`
+(+ vintf/apk için özel değişkenler) → `super.img` içindeki `vendor`/`odm`/`system_ext`.
+
+**Bilinen risk:** `vendor_dlkm`/`odm_dlkm` blob listesinde yok; kernel modülleri
+`vendor_boot.img` ramdisk'inden gelir. İlk açılışta donanım (kamera/wifi/touch)
+çalışmazsa: `dmesg | grep -i "module.*not found"` ve `ls /vendor/lib/modules`.
