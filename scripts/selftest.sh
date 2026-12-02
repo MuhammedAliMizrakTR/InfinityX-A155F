@@ -36,8 +36,23 @@ mkdir -p "$T/vendor"
 if python3 "$ROOT/scripts/gen-vendor-makefiles.py" \
       --list "$ROOT/vendor/samsung/a15/proprietary-files.txt" \
       --out "$T/vendor" >"$T/gen.log" 2>&1; then
-    N=$(grep -c '^\s*vendor/samsung/a15/proprietary/' "$T/vendor/a15-vendor.mk")
-    if [ "$N" -eq 2933 ]; then ok "2933 blob üretildi"; else bad "beklenen 2933, bulunan $N"; fi
+    N=$(awk '/^[[:space:]]*vendor\/samsung\/a15\/proprietary\//{n++} END{print n+0}' "$T/vendor/a15-vendor.mk")
+    # yalnız GİRİŞ satırları (yorum başlıkları değil)
+    V=$(awk '/^[[:space:]]+vendor\/samsung\/a15\/proprietary\//{n++} END{print n+0}' "$T/vendor/BoardConfigVendor.mk" 2>/dev/null)
+    A=$(awk '/^LOCAL_MODULE :=/{n++} END{print n+0}' "$T/vendor/apks.mk" 2>/dev/null)
+    TOT=$(( ${N:-0} + ${V:-0} + ${A:-0} ))
+    if [ "$TOT" -eq 2933 ]; then
+        ok "2933 dosya: $N copy + $V vintf + $A apk"
+    else
+        bad "beklenen 2933 dosya, bulunan $TOT ($N copy + $V vintf + $A apk)"
+    fi
+    # kati kuralları: bu ikisi PRODUCT_COPY_FILES'ta OLMAMALI
+    if [ "$(awk '/etc\/vintf/{n++} END{print n+0}' "$T/vendor/a15-vendor.mk")" -eq 0 ]; then
+        ok "vintf xml PRODUCT_COPY_FILES'ta değil"
+    else bad "vintf xml hâlâ PRODUCT_COPY_FILES'ta"; fi
+    if [ "$(awk '/\.apk:/{n++} END{print n+0}' "$T/vendor/a15-vendor.mk")" -eq 0 ]; then
+        ok "apk PRODUCT_COPY_FILES'ta değil"
+    else bad "apk hâlâ PRODUCT_COPY_FILES'ta"; fi
 else
     bad "üretici çalışmadı"; cat "$T/gen.log"
 fi

@@ -32,6 +32,23 @@ import re
 import sys
 from collections import Counter, OrderedDict
 
+VINTF_MANIFEST_RE = re.compile(r"(^|/)etc/vintf/manifest/[^/]+\.xml$")
+VINTF_MATRIX_RE = re.compile(r"(^|/)etc/vintf/compatibility_matrix[^/]*\.xml$")
+
+
+def is_vintf_manifest(src: str) -> bool:
+    return bool(VINTF_MANIFEST_RE.search(src))
+
+
+def is_odm_vintf(src: str) -> bool:
+    """ODM bölümündeki vintf/manifest xml'leri → ODM_MANIFEST_FILES."""
+    return src.startswith("odm/") and ("/etc/vintf/" in src or src.startswith("odm/etc/manifest"))
+
+
+def is_vintf_matrix(src: str) -> bool:
+    return bool(VINTF_MATRIX_RE.search(src))
+
+
 PARTITION_PREFIXES = ("vendor", "system_ext", "odm", "product", "system", "odm_dlkm", "vendor_dlkm")
 
 COPY_OUT = {
@@ -107,6 +124,24 @@ def main() -> int:
         print("liste boş", file=sys.stderr)
         return 1
 
+    # AOSP kati: "VINTF metadata found in PRODUCT_COPY_FILES" → HATA.
+    # Manifest/matrix XML'leri DEVICE_MANIFEST_FILE / DEVICE_MATRIX_FILE ile
+    # kurulur (otomatik olarak /vendor/etc/vintf/ altına iner).
+    odm_vintf = [src for src, _ in entries if is_odm_vintf(src)]
+    vintf_manifests = [src for src, _ in entries if is_vintf_manifest(src) and not is_odm_vintf(src)]
+    vintf_matrices = [src for src, _ in entries if is_vintf_matrix(src)]
+    # APK'lar PRODUCT_COPY_FILES'a konamaz (kati hatası) → BUILD_PREBUILT modülü
+    apk_entries = [(s_, d_) for s_, d_ in entries if is_apk(s_)]
+    if apk_entries:
+        entries = [(s_, d_) for s_, d_ in entries if not is_apk(s_)]
+
+    if odm_vintf:
+        entries = [(s_, d_) for s_, d_ in entries if not is_odm_vintf(s_)]
+    if vintf_manifests or vintf_matrices or odm_vintf:
+        # sadece vintf xml'ler çıkar; Not: eşleşenler ikisine birden giremez
+        entries = [(s_, d_) for s_, d_ in entries
+                   if not (is_vintf_manifest(s_) or is_vintf_matrix(s_) or is_odm_vintf(s_))]
+
     vendor_mk = [
         "#",
         "# Otomatik üretildi: scripts/gen-vendor-makefiles.py",
@@ -154,7 +189,26 @@ def main() -> int:
     with open(os.path.join(args.out, "%s-vendor.mk" % args.device), "w", encoding="utf-8") as fh:
         fh.write("\n".join(vendor_mk) + "\n")
 
+    def _vintf_block(var: str, files: list[str], comment: str) -> str:
+        if not files:
+            return ""
+        head = "# %s\n# (PRODUCT_COPY_FILES'a konulamaz: kati reddeder)\n%s += \\\n" % (comment, var)
+        body = " \\\n".join(
+            "    vendor/%s/%s/proprietary/%s" % (args.vendor, args.device, f) for f in sorted(files)
+        )
+        return head + body + "\n\n"
+
+    vintf_txt = (
+        _vintf_block("DEVICE_MANIFEST_FILE", vintf_manifests,
+                     "VINTF manifest'leri (vendor/etc/vintf/manifest/*.xml)")
+        + _vintf_block("DEVICE_MATRIX_FILE", vintf_matrices,
+                       "VINTF compatibility matrix (vendor/etc/vintf/compatibility_matrix*.xml)")
+        + _vintf_block("ODM_MANIFEST_FILES", odm_vintf,
+                       "ODM VINTF manifest'leri (odm/etc/vintf/*.xml)")
+    )
+
     with open(os.path.join(args.out, "BoardConfigVendor.mk"), "w", encoding="utf-8") as fh:
+        fh.write(vintf_txt)
         fh.write(
             "# Otomatik üretildi: scripts/gen-vendor-makefiles.py\n"
             "# SPDX-License-Identifier: Apache-2.0\n"
@@ -167,11 +221,53 @@ def main() -> int:
             % (args.vendor, args.device, args.vendor, args.device)
         )
 
+    # --- APK'lar: BUILD_PREBUILT modülleri ---------------------------------
+    apk_modules = []
+    if apk_entries:
+        mk = ["#", "# Otomatik üretildi: scripts/gen-vendor-makefiles.py",
+              "# APK'lar PRODUCT_COPY_FILES'a konamaz; BUILD_PREBUILT modülü olarak",
+              "# kurulurlar (kati: 'Prebuilt apk found in PRODUCT_COPY_FILES').",
+              "# SPDX-License-Identifier: Apache-2.0", "", "LOCAL_PATH := $(call my-dir)", ""]
+        seen = set()
+        for src, dst in apk_entries:
+            name = os.path.basename(src)[:-4]
+            if name in seen:
+                continue
+            seen.add(name)
+            apk_modules.append(name)
+            dst_dir = os.path.dirname(dst)          # ör. vendor/app/TetheringResOverlay
+            part = partition_of(src)
+            mk += [
+                "include $(CLEAR_VARS)",
+                "LOCAL_MODULE := %s" % name,
+                "LOCAL_MODULE_CLASS := APPS",
+                "LOCAL_MODULE_SUFFIX := .apk",
+                "LOCAL_SRC_FILES := proprietary/%s" % src,
+                "LOCAL_CERTIFICATE := PRESIGNED",
+                "LOCAL_DEX_PREOPT := false",
+                "LOCAL_MODULE_PATH := $(TARGET_OUT_%s)/%s" % (
+                    {"vendor": "VENDOR", "odm": "ODM", "product": "PRODUCT",
+                     "system_ext": "SYSTEM_EXT", "system": "SYSTEM"}.get(part, "VENDOR"),
+                    dst_dir.split("/", 1)[1] if "/" in dst_dir else dst_dir),
+                "include $(BUILD_PREBUILT)",
+                "",
+            ]
+        with open(os.path.join(args.out, "apks.mk"), "w", encoding="utf-8") as fh:
+            fh.write("\n".join(mk) + "\n")
+        # a15-vendor.mk'ye PRODUCT_PACKAGES satırı
+        with open(os.path.join(args.out, "%s-vendor.mk" % args.device), "a", encoding="utf-8") as fh:
+            fh.write("\n# APK modülleri (vendor/%s/%s/apks.mk)\nPRODUCT_PACKAGES += %s\n"
+                     % (args.vendor, args.device, " ".join(apk_modules)))
+        print("APK modülleri: %s → apks.mk + PRODUCT_PACKAGES" % ", ".join(apk_modules))
+
     print("yazıldı: %s/%s-vendor.mk  (%d blob)" % (args.out, args.device, len(entries)))
     print("bölüm dağılımı:")
     for part, rows in by_part.items():
         print("  %-12s %4d" % (part, len(rows)))
     print("APK: %d" % len(apks))
+    if vintf_manifests or vintf_matrices:
+        print("VINTF: %d vendor manifest + %d odm manifest + %d matrix → BoardConfigVendor.mk"
+              % (len(vintf_manifests), len(odm_vintf), len(vintf_matrices)))
     return 0
 
 

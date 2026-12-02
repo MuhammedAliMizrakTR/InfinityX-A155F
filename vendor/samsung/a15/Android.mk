@@ -8,4 +8,7 @@ LOCAL_PATH := $(call my-dir)
 
 ifeq ($(TARGET_DEVICE),a15)
 include $(call all-subdir-makefiles,$(LOCAL_PATH))
+# APK'lar (PRODUCT_COPY_FILES'a konamaz → BUILD_PREBUILT). Üretilen dosya:
+# scripts/gen-vendor-makefiles.py → vendor/samsung/a15/apks.mk
+include $(call my-dir)/apks.mk
 endif
