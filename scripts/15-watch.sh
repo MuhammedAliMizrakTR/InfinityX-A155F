@@ -25,6 +25,14 @@ report() {
     local bline
     bline="$(grep -E '^\[ *[0-9]+% ' "$LOG" 2>/dev/null | grep -vE '[0-9]+/[0-9]+\]$' | tail -1 | cut -c1-90)"
     [ -n "$bline" ] && step="$bline"
+    # soong_build ortamı: GOMEMLIMIT gerçekten uygulanmış mı?
+    local senv sbpid
+    sbpid="$(pgrep -f 'soong_build' 2>/dev/null | head -1)"
+    if [ -n "${sbpid:-}" ]; then
+        senv="$(tr '\0' '\n' < "/proc/$sbpid/environ" 2>/dev/null \
+                | grep -E '^(GOGC|GOMEMLIMIT)=' | tr '\n' ' ')"
+        rss="$(awk '/VmRSS/{printf "%d", $2/1024}' "/proc/$sbpid/status" 2>/dev/null)"
+    fi
     stall="$(awk '/memory stall/{n++} END{printf "%d", n+0}' "$LOG" 2>/dev/null)"
     laststall="$(grep 'memory stall' "$LOG" 2>/dev/null | tail -1 | grep -oE 'memory stall [0-9.]+ms/s')"
     avail="$(awk '/MemAvailable/{printf "%d", $2/1024/1024}' /proc/meminfo)"
@@ -49,6 +57,7 @@ report() {
     printf '  aşama    : %s\n' "${step:-—}"
     printf '  RAM      : available %s GB   swap %s GB\n' "$avail" "$sw"
     printf '  out      : %s (%+d MB / tur)  log yaşı %ss\n' "${outsz:-?}" "${delta:-0}" "${age:-?}"
+    [ -n "${sbpid:-}" ] && printf '  soong    : pid %s  RSS %s MB  env[%s]\n' "$sbpid" "${rss:-?}" "${senv:-BOŞ!}"
     printf '  disk     : %s GB boş\n' "$disk"
     printf '  log      : %s\n' "$last"
     [ "${stall:-0}" -gt 0 ] && printf '  stall    : %s kez  (%s) — soong GC\n' "$stall" "${laststall:-?}"

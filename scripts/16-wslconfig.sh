@@ -115,6 +115,17 @@ swap=${SWAP}
 autoMemoryReclaim=gradual
 sparseVhd=true"
 
+# mevcut dosyada byte cinsinden memory= varsa uyar (ör. 33500000000 = 31 GiB)
+if [ -f "$NEW" ]; then
+    CUR_MEM="$(grep -iE '^\s*memory\s*=' "$NEW" | tail -1 | cut -d= -f2 | tr -d ' \r')"
+    case "${CUR_MEM:-}" in
+        *[Gg]|*[Mm]) : ;;
+        [0-9]*)  if [ "${CUR_MEM:-0}" -gt 1073741824 ]; then
+                     warn "mevcut memory=$CUR_MEM byte cinsinden (= $(( CUR_MEM / 1073741824 )) GiB)! '24G' biçimi kullanılmalı"
+                 fi ;;
+    esac
+fi
+
 say "── yazılacak: $NEW ──────────────────────────────"
 printf '%s\n' "$BODY"
 
