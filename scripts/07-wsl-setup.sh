@@ -79,6 +79,24 @@ if [ "$RAM_GB" -lt 32 ] && ! swapon --show | grep -q . ; then
     warn "takas yok ve RAM ${RAM_GB} GB < 32 GB → --swap 32G ile tekrar çalıştırmak OOM riskini düşürür"
 fi
 
+# --- bellek ayarları: soong_build OOM'unu engeller -------------------------
+# Linux varsayılan swappiness=60: RAM dolunca OOM killer devreye girer.
+# soong_build bu ağaçta ~19 GB RSS istiyor (GOMEMLIMIT yumuşak sınır, aşabiliyor).
+# swappiness=100 → anonim sayfalar takasa itilir, OOM yerine yavaşlama olur.
+if swapon --show=NAME --noheadings | grep -q . ; then
+    SYSCTL_CONF=/etc/sysctl.d/99-a15-build.conf
+    WANT_SYSCTL='vm.swappiness=100
+vm.overcommit_memory=1
+vm.vfs_cache_pressure=50'
+    if [ "$(cat "$SYSCTL_CONF" 2>/dev/null)" != "$WANT_SYSCTL" ]; then
+        printf '%s\n' "$WANT_SYSCTL" | sudo tee "$SYSCTL_CONF" >/dev/null 2>&1 \
+            && ok "sysctl: $SYSCTL_CONF (swappiness=100, overcommit=1)" \
+            || warn "sysctl yazılamadı (sudo?)"
+    fi
+    sudo sysctl --system >/dev/null 2>&1 || true
+    ok "bellek: swappiness=$(cat /proc/sys/vm/swappiness) overcommit=$(cat /proc/sys/vm/overcommit_memory)"
+fi
+
 if [ -n "$DO_SWAP" ]; then
     CUR_SWAP_GB=0
     [ -f /swapfile ] && CUR_SWAP_GB=$(( $(stat -c%s /swapfile) / 1024 / 1024 / 1024 ))

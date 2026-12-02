@@ -115,6 +115,7 @@ tune_go() {
     export GOGC GOMEMLIMIT
     printf '  soong: GOGC=%s GOMEMLIMIT=%s (RAM=%sGB swap=%sGB JOBS=%s)\n' \
         "$GOGC" "$GOMEMLIMIT" "$RAM_GB" "$SWAP_GB" "$JOBS"
+    return 0
 }
 
 elapsed() { local s=$1; printf '%d dk %02d sn' $((s/60)) $((s%60)); }
@@ -200,6 +201,7 @@ prebuilts_stage() {
         fi
     done
     ls -la "$pre" 2>/dev/null | sed 's/^/     /'
+    return 0
 }
 
 sync_stage() {
@@ -242,6 +244,7 @@ _wv_fill_arch() {   # $1=proje $2=kaynak apk → arm/arm64/x86/x86_64 eksiklerin
         mkdir -p "$(dirname "$dst")"
         cp -f "$src" "$dst" && warn "webview.apk → $a varyantına da kopyalandı"
     done
+    return 0
 }
 
 ensure_exfat_progs() {   # fsck.exfat / mkfs.exfat modülleri (shell_and_utilities_system)
@@ -269,6 +272,7 @@ ensure_exfat_progs() {   # fsck.exfat / mkfs.exfat modülleri (shell_and_utiliti
         warn "exfatprogs klonlanamadı → BUILD_BROKEN_MISSING_REQUIRED_MODULES ile devam"
         warn " (ROM'exFAT SD kart desteği olmaz; düzeltmek için: bash $KIT/scripts/14-manual-clone.sh external/exfatprogs)"
     fi
+    return 0
 }
 
 ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does not exist
@@ -309,6 +313,7 @@ ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does
      1) sudo apt install -y git-lfs && cd $proj && git lfs pull
      2) Stok ROM'da WebView APK'sı bulunamadı; stock mnt'nin açık olduğundan emin ol:
         bash $KIT/scripts/02-unpack-stock.sh --populate-only"
+    return 0
 }
 
 sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyalar
@@ -325,6 +330,7 @@ sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyala
         cp -a "$KIT/device/samsung/a15" "$SRC/device/samsung/a15"
     fi
     [ -d "$SRC/vendor/samsung/a15" ] || die "vendor ağacı $SRC'ye kopyalanamadı"
+    return 0
 }
 
 doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
@@ -367,6 +373,17 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
             "bash $KIT/scripts/16-wslconfig.sh && wsl --shutdown (PowerShell)"
     elif [ "$host_gb" -gt 0 ]; then
         chk 0 "WSL/host RAM dengesi (host ${host_gb}GB, WSL ${RAM_GB}GB)"
+    fi
+
+    # OOM killer: soong_build takasa itilmezse öldürülür (swappiness=100 şart)
+    if swapon --show=NAME --noheadings 2>/dev/null | grep -q . ; then
+        local swp; swp="$(cat /proc/sys/vm/swappiness)"
+        if [ "${swp:-0}" -lt 100 ]; then
+            chk 1 "vm.swappiness=$swp → RAM dolunca OOM killer soong_build'i öldürür" \
+                "bash $KIT/scripts/07-wsl-setup.sh --swap 32G --skip-apt"
+        else
+            chk 0 "vm.swappiness=$swp (OOM yerine takas)"
+        fi
     fi
 
     if [ -f "$SRC/external/exfatprogs/Android.bp" ]; then
@@ -441,6 +458,7 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
     echo
     if [ "$bad" -eq 0 ]; then ok "her şey yerinde — derlemeye hazır"
     else die "$bad eksik var (yukarıdaki → satırlarına bak)"; fi
+    return 0
 }
 
 unpack_stage() {
@@ -451,6 +469,7 @@ unpack_stage() {
     bash "$KIT/scripts/02-unpack-stock.sh" "$zip" 2>&1 | tee "$LOGDIR/unpack.log"
     [ "${PIPESTATUS[0]}" -eq 0 ] || die_log "$LOGDIR/unpack.log" "stok açma"
     ok "imajlar: $WORK/stock/images"
+    return 0
 }
 
 blobs_stage() {
@@ -478,6 +497,7 @@ blobs_stage() {
     # (Eskiden bu kopyalama yoktu: "hazır" yazıyordu ama $SRC/vendor boştu.)
     sync_trees
     ok "blob'lar hazır: $SRC/vendor/samsung/a15/proprietary ($(du -sh "$SRC/vendor/samsung/a15/proprietary" 2>/dev/null | cut -f1))"
+    return 0
 }
 
 build_stage() {
@@ -579,6 +599,7 @@ package_stage() {
     grep -q 'VERDICT: clean' "$out_ap.audit.txt" || warn "audit temiz değil — $out_ap.audit.txt"
     ok "AP tar: $out_ap  ($(du -h "$out_ap" | cut -f1))"
     echo "   sha256: $(sha256sum "$out_ap" | cut -d' ' -f1)"
+    return 0
 }
 
 # --- ortam/durum özeti: hata alsak bile ilk bakışta durum görünsün --------
