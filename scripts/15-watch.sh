@@ -27,7 +27,10 @@ report() {
     [ -n "$bline" ] && step="$bline"
     # soong_build ortamı: GOMEMLIMIT gerçekten uygulanmış mı?
     local senv sbpid
-    sbpid="$(pgrep -f 'soong_build' 2>/dev/null | head -1)"
+    # DİKKAT: 'pgrep -f soong_build' /bin/sh -c sarmalayıcısını yakalar
+    # (comm=sh, CPU 0, env boş) → önce tam ad, sonra binary yolu
+    sbpid="$(pgrep -x soong_build 2>/dev/null | head -1)"
+    [ -n "$sbpid" ] || sbpid="$(pgrep -f 'bin/soong_build' 2>/dev/null | head -1)"
     if [ -n "${sbpid:-}" ]; then
         senv="$(tr '\0' '\n' < "/proc/$sbpid/environ" 2>/dev/null \
                 | grep -E '^(GOGC|GOMEMLIMIT)=' | tr '\n' ' ')"
