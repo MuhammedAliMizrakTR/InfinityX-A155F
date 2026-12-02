@@ -184,3 +184,30 @@ bash ~/a15-kit2/scripts/15-watch.sh 15 1   # tek seferlik rapor
 
 `Running globs...` satırı normaldir (blueprint taraması, 1–3 dk); ardından
 `[ 1% ...]` derleme satırları gelir.
+
+## Windows boğuluyorsa: WSL'e RAM tavanı (`16-wslconfig.sh`)
+
+Belirti: Windows Görev Yöneticisi'nde bellek %98, WSL'de
+`memory stall ...ms/s`, `MemAvailable` 0–1 GB. WSL2 VM'i host RAM'ine kadar
+şişer ve kendiliğinden geri vermez.
+
+```bash
+bash ~/a15-kit2/scripts/16-wslconfig.sh --show    # ölçüm + mevcut dosya
+bash ~/a15-kit2/scripts/16-wslconfig.sh           # host'un %60'ı RAM, aynı swap
+# sonra PowerShell'de:  wsl --shutdown   → 10 sn bekle → WSL'i yeniden aç
+```
+
+`32 GB` host için üretilen dosya (`C:\Users\<kullanıcı>\.wslconfig`):
+
+```ini
+[wsl2]
+memory=19G
+processors=10
+swap=19G
+autoMemoryReclaim=gradual
+sparseVhd=true
+```
+
+`wsl --shutdown` çalışan derlemeyi kapatır ama `out/` korunur; `m bacon`
+kaldığı yerden devam eder (soong analizi ~10–20 dk yeniden). `--doctor` artık
+"WSL host RAM'inin neredeyse tamamını alıyor" kontrolünü de yapar.

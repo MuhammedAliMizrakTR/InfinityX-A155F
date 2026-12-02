@@ -331,6 +331,22 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
         chk 1 "webview.apk eksik (git-lfs)" "sudo apt install -y git-lfs; cd $SRC/external/chromium-webview && git lfs pull"
     fi
 
+    # Windows'a nefes payı: WSL host RAM'inin neredeyse tamamını alıyorsa
+    # soong 'memory stall' + Windows memory compression kaçınılmaz.
+    local host_gb=0
+    if command -v powershell.exe >/dev/null 2>&1; then
+        host_gb="$(timeout 20 powershell.exe -NoProfile -Command \
+            '(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory' 2>/dev/null \
+            | tr -dc '0-9')"
+        host_gb=$(( ${host_gb:-0} / 1073741824 ))
+    fi
+    if [ "$host_gb" -gt 0 ] && [ "$RAM_GB" -ge $(( host_gb - 3 )) ]; then
+        chk 1 "WSL host RAM'inin neredeyse tamamını alıyor (host ${host_gb}GB, WSL ${RAM_GB}GB) → Windows boğulur" \
+            "bash $KIT/scripts/16-wslconfig.sh && wsl --shutdown (PowerShell)"
+    elif [ "$host_gb" -gt 0 ]; then
+        chk 0 "WSL/host RAM dengesi (host ${host_gb}GB, WSL ${RAM_GB}GB)"
+    fi
+
     if [ -f "$SRC/external/exfatprogs/Android.bp" ]; then
         chk 0 "exfatprogs (fsck.exfat/mkfs.exfat)"
     else
