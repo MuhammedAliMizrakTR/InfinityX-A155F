@@ -25,14 +25,14 @@ report() {
     local bline
     bline="$(grep -E '^\[ *[0-9]+% ' "$LOG" 2>/dev/null | grep -vE '[0-9]+/[0-9]+\]$' | tail -1 | cut -c1-90)"
     [ -n "$bline" ] && step="$bline"
-    stall="$(grep -c 'memory stall' "$LOG" 2>/dev/null || echo 0)"
+    stall="$(awk '/memory stall/{n++} END{printf "%d", n+0}' "$LOG" 2>/dev/null)"
     laststall="$(grep 'memory stall' "$LOG" 2>/dev/null | tail -1 | grep -oE 'memory stall [0-9.]+ms/s')"
     avail="$(awk '/MemAvailable/{printf "%d", $2/1024/1024}' /proc/meminfo)"
     sw="$(free -g | awk '/Swap:/{print $2}')"
     disk="$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')"
     outsz="$(du -sh "$SRC/out" 2>/dev/null | cut -f1)"
     last="$(tail -1 "$LOG" 2>/dev/null | cut -c1-90)"
-    oom="$(dmesg 2>/dev/null | grep -c 'Out of memory: Killed process')"
+    oom="$(dmesg 2>/dev/null | awk '/Out of memory: Killed process/{n++} END{printf "%d", n+0}')"
 
     say "── $(date '+%T') ──────────────────────────────────────────"
     printf '  ilerleme : %s\n' "${pct:-— (soong/kati henüz)}"
