@@ -107,6 +107,11 @@ die_log() {   # $1 = log dosyası, $2 = açıklama
 # GC'yi sıklaştırır; GOGC küçük = daha erken/daha sık GC = daha az RSS.
 # RAM < 32 GB makinelerde bu, build'in ölmesini engelleyen tek pratik yol.
 tune_go() {
+    # ⚠️  KANIT (2026-12-02): soong_ui, soong_build'i `env -i` ile başlatıyor
+    #     (ps: /bin/sh -c ... && cd / && env -i "$BUILDER" --top ...).
+    #     Yani GOGC/GOMEMLIMIT **soong_build'e ULAŞMIYOR**; bu değişkenler
+    #     yalnız soong_ui'nin kendi sürecini (küçük) etkiler.
+    #     Tek gerçek kaldıraç: fiziksel RAM + takas (+ makefile değiştirmemek).
     # ÖLÇÜLMÜŞ DERS (bkz. docs/14): GOMEMLIMIT canlı heap'in ALTINDA kalırsa Go
     # sürekli GC yapar ama belleği geri veremez → "GC ölüm sarmalı":
     #   GOGC=15 GOMEMLIMIT=12GiB → RSS 30GB + swap 32GB DOLU, stall 6.2 s/s

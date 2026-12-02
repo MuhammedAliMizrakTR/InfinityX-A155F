@@ -271,3 +271,27 @@ Dersler:
 Pratik strateji: 32 GB host'ta **RAM 22–24 GB + 32 GB `/swapfile` + sabır**.
 `GOMEMLIMIT`'i 12 GiB civarında tut, daha aşağı indirme. OOM tekrarlarsa
 `WITH_GAPPS=false` ile ilk derleme yap (modül sayısı düşer).
+
+## ⚠️ Kanıt: `GOGC` / `GOMEMLIMIT` soong_build'e ULAŞMIYOR
+
+`ps` çıktısı (2026-12-02, gerçek koşu):
+
+```
+/bin/sh -c cd "$(dirname "out/host/linux-x86/bin/soong_build")" \
+  && BUILDER="$PWD/$(basename ...)" && cd / && env -i "$BUILDER" \
+  --top /home/neo/infinity-x --soong_out out/soong ... Android.bp
+                                        ^^^^^^
+```
+
+`soong_ui`, `soong_build`'i **`env -i`** (boş ortam) ile başlatır; ortam
+değişkenleri `--available_env` / `--used_env` mekanizmasıyla süzülür.
+Sonuç: `GOGC` ve `GOMEMLIMIT` **soong_build sürecine geçmez**.
+
+| Denenen | Sonuç |
+|---|---|
+| `GOMEMLIMIT=6/9/12/20GiB`, `GOGC=10/15/25/60` | RSS her seferinde ~28–30 GB |
+| Değişen tek şey | analiz süresi 59–63 dk (gürültü) |
+
+**Tek gerçek kaldıraçlar:** fiziksel RAM, takas boyutu, ve `Android.bp`/`*.mk`
+dosyalarını **değiştirmemek** (analiz cache'i korunur). `tune_go()` bu yüzden
+artık yalnız soong_ui/ninja için ipucu basar; soong_build için etkisizdir.

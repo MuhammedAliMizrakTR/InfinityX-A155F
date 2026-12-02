@@ -64,7 +64,8 @@ report() {
     printf '  out      : %s (%+d MB / tur)  log yaşı %ss\n' "${outsz:-?}" "${delta:-0}" "${age:-?}"
     if [ -n "${sbpid:-}" ]; then
         printf '  soong    : pid %s  CPU %s%%  RSS %s MB  yaş %s  env[%s]\n' \
-            "$sbpid" "${scpu:-?}" "${rss:-?}" "${setime:-?}" "${senv:-BOŞ!}"
+            "$sbpid" "${scpu:-?}" "${rss:-?}" "${setime:-?}" \
+            "${senv:-YOK (soong_ui 'env -i' kullanıyor → GOGC/GOMEMLIMIT etkisiz)}"
         # analiz aşamasında out BÜYÜMEZ; ilerleme CPU ile ölçülür
         if [ "${scpu%%.*}" -lt 20 ] 2>/dev/null && [ "${stall:-0}" -gt 0 ]; then
             warn "  ! soong CPU %%%s + stall → takasta kilitli (analiz ilerlemiyor)" "$scpu"
