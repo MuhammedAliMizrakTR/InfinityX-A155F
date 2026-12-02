@@ -145,7 +145,12 @@ prebuilts_stage() {
             bakasu)      ktar="$(find_input '*bakasu*GKI.tar*')" ;;
             kernelsunext) ktar="$(find_input '*kernelsunext*GKI.tar*')" ;;
         esac
-        [ -n "$ktar" ] || ktar="$(find_input '*GKI.tar*')"
+        if [ -z "$ktar" ]; then
+            ktar="$(find_input '*GKI.tar*')"
+            [ -n "$ktar" ] && warn "KERNEL_VARIANT=$KERNEL_VARIANT tar'ı yok → $(basename "$ktar") kullanılıyor"
+            [ "$KERNEL_VARIANT" != "stock" ] && [ -n "$ktar" ] \
+                && warn "dikkat: bu çekirdek SUSFS/bakasu içermiyor (istenen: $KERNEL_VARIANT)"
+        fi
         if [ -n "$ktar" ]; then
             local tmp; tmp="$(mktemp -d)"
             tar -xf "$ktar" -C "$tmp" 2>/dev/null || warn "kernel tar açılamadı: $ktar"
