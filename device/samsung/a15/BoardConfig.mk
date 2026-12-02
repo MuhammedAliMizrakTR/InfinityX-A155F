@@ -171,6 +171,20 @@ DEVICE_MANIFEST_FILE += $(DEVICE_PATH)/manifest.xml
 BOARD_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/vendor
 
 # ---------------------------------------------------------------------------
+# exFAT araçları (fsck.exfat / mkfs.exfat → external/exfatprogs)
+# ---------------------------------------------------------------------------
+# AOSP'nin shell_and_utilities_system modülü bu ikisini ZORUNLU ister.
+# external/exfatprogs projesi yoksa (bozuk sync, silinmiş ağaç) kati şu hatayla
+# durur:
+#   main.mk:497: TARGET module shell_and_utilities_system requires
+#                non-existent TARGET module: fsck.exfat
+# Ağaç varsa gerçek araçlar derlenir; yoksa derlemeyi kırmamak için kontrol
+# kapatılır (exFAT SD kart desteği o ROM'da olmaz).
+ifeq ($(wildcard external/exfatprogs/Android.bp),)
+    BUILD_BROKEN_MISSING_REQUIRED_MODULES := true
+endif
+
+# ---------------------------------------------------------------------------
 # Proprietary
 # ---------------------------------------------------------------------------
 include vendor/samsung/a15/BoardConfigVendor.mk

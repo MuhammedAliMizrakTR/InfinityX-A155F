@@ -222,6 +222,33 @@ _wv_fill_arch() {   # $1=proje $2=kaynak apk → arm/arm64/x86/x86_64 eksiklerin
     done
 }
 
+ensure_exfat_progs() {   # fsck.exfat / mkfs.exfat modülleri (shell_and_utilities_system)
+    local proj="$SRC/external/exfatprogs"
+    if [ -f "$proj/Android.bp" ]; then
+        return 0
+    fi
+    warn "external/exfatprogs yok (fsck.exfat/mkfs.exfat modülleri eksik) → klonlanıyor"
+    mkdir -p "$SRC/external"
+    local url br okc=1
+    for url in https://android.googlesource.com/platform/external/exfatprogs \
+               https://github.com/LineageOS/android_external_exfatprogs; do
+        for br in main lineage-24.0 master; do
+            if git clone --depth 1 -b "$br" "$url" "$proj" >/dev/null 2>&1; then
+                okc=0; break 2
+            fi
+        done
+        rm -rf "$proj"
+        if git clone --depth 1 "$url" "$proj" >/dev/null 2>&1; then okc=0; break; fi
+        rm -rf "$proj"
+    done
+    if [ "$okc" -eq 0 ] && [ -f "$proj/Android.bp" ]; then
+        ok "external/exfatprogs ← $(git -C "$proj" log --oneline -1 | cut -c1-40)"
+    else
+        warn "exfatprogs klonlanamadı → BUILD_BROKEN_MISSING_REQUIRED_MODULES ile devam"
+        warn " (ROM'exFAT SD kart desteği olmaz; düzeltmek için: bash $KIT/scripts/14-manual-clone.sh external/exfatprogs)"
+    fi
+}
+
 ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does not exist
     local proj="$SRC/external/chromium-webview"
     local apk="$proj/prebuilt/arm64/webview.apk"
@@ -302,6 +329,13 @@ doctor_stage() {   # hiçbir şey kurmaz/derlemez; neyin eksik olduğunu söyler
         chk 0 "webview.apk ($(stat -c%s "$wv") B)"
     else
         chk 1 "webview.apk eksik (git-lfs)" "sudo apt install -y git-lfs; cd $SRC/external/chromium-webview && git lfs pull"
+    fi
+
+    if [ -f "$SRC/external/exfatprogs/Android.bp" ]; then
+        chk 0 "exfatprogs (fsck.exfat/mkfs.exfat)"
+    else
+        chk 1 "exfatprogs yok → kati 'fsck.exfat' hatası" \
+            "bash $KIT/scripts/14-manual-clone.sh external/exfatprogs"
     fi
 
     local want have
@@ -416,6 +450,7 @@ build_stage() {
     # rsync --delete taze boot.img'i siler.
     sync_trees
     ensure_webview_apk
+    ensure_exfat_progs
     [ -d "$SRC/vendor/samsung/a15/proprietary" ] || die "blob'lar yok (önce --blobs)"
     prebuilts_stage
     [ -f "$SRC/device/samsung/a15/prebuilts/boot.img" ] \
@@ -458,6 +493,7 @@ soong_stage() {   # yalnızca blueprint/soong ayrıştırma: "m nothing"
     [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
     sync_trees
     ensure_webview_apk
+    ensure_exfat_progs
     cd "$SRC" || die "cd $SRC"
     set +u
     # shellcheck disable=SC1091

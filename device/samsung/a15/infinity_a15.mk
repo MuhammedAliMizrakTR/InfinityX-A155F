@@ -39,4 +39,4 @@ BUILD_FINGERPRINT := samsung/a15nsxx/a15:15/AP3A.240905.015.A2/A155FXXS7CYG4:use
 # ---------------------------------------------------------------------------
 # Maintainer (Infinity-X derleme meta verisi)
 # ---------------------------------------------------------------------------
-INFINITY_MAINTAINER := "A155F-bringup"
+INFINITY_MAINTAINER := "Mualiy (github.com/Mualiy)"
