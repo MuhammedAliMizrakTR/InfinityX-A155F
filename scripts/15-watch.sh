@@ -13,7 +13,7 @@ warn() { printf '\033[33m%s\033[0m\n' "$*"; }
 bad()  { printf '\033[31m%s\033[0m\n' "$*"; }
 
 report() {
-    local pct step avail sw disk outsz last oom stall laststall
+    local pct step avail sw disk outsz last oom stall laststall outb prev delta age logage
 
     pct="$(grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null | tail -1)"
     # 'ninja: SISO_EXPERIMENTS=...' / 'ignore missing out error in depfile'
@@ -30,17 +30,31 @@ report() {
     avail="$(awk '/MemAvailable/{printf "%d", $2/1024/1024}' /proc/meminfo)"
     sw="$(free -g | awk '/Swap:/{print $2}')"
     disk="$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')"
-    outsz="$(du -sh "$SRC/out" 2>/dev/null | cut -f1)"
+    # MB cinsinden + önceki ölçüme göre fark: "ilerliyor mu?" sorusunun kanıtı
+    outb="$(du -sb "$SRC/out" 2>/dev/null | cut -f1)"; outb="${outb:-0}"
+    prev="$(cat /tmp/a15-watch.prev 2>/dev/null || echo 0)"
+    echo "$outb" > /tmp/a15-watch.prev 2>/dev/null
+    delta=$(( (outb - prev) / 1048576 ))
+    outsz="$(( outb / 1048576 )) MB"
+    if [ -s "$LOG" ]; then
+        age=$(( $(date +%s) - $(stat -c %Y "$LOG" 2>/dev/null || date +%s) ))
+    else
+        age=0
+    fi
     last="$(tail -1 "$LOG" 2>/dev/null | cut -c1-90)"
     oom="$(dmesg 2>/dev/null | awk '/Out of memory: Killed process/{n++} END{printf "%d", n+0}')"
 
     say "── $(date '+%T') ──────────────────────────────────────────"
     printf '  ilerleme : %s\n' "${pct:-— (soong/kati henüz)}"
     printf '  aşama    : %s\n' "${step:-—}"
-    printf '  RAM      : available %s GB   swap %s GB   out %s\n' "$avail" "$sw" "${outsz:-?}"
+    printf '  RAM      : available %s GB   swap %s GB\n' "$avail" "$sw"
+    printf '  out      : %s (%+d MB / tur)  log yaşı %ss\n' "${outsz:-?}" "${delta:-0}" "${age:-?}"
     printf '  disk     : %s GB boş\n' "$disk"
     printf '  log      : %s\n' "$last"
     [ "${stall:-0}" -gt 0 ] && printf '  stall    : %s kez  (%s) — soong GC\n' "$stall" "${laststall:-?}"
+    if [ "${age:-0}" -gt 300 ] && [ "${stall:-0}" -gt 0 ]; then
+        warn "  ! log ${age}s'dir yazmıyor + stall var → soong takasta çırpınıyor (ölmedi ama ilerlemiyor)"
+    fi
 
     [ "$oom" -gt 0 ] && bad "  !! dmesg: $oom kez OOM kill görüldü → GOGC/GOMEMLIMIT/JOBS düşür"
     if [ "${avail:-99}" -lt 2 ]; then
