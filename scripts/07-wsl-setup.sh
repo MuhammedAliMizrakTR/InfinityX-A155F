@@ -85,7 +85,16 @@ if [ -n "$DO_SWAP" ]; then
     WANT_SWAP_GB=$(( ${DO_SWAP//[^0-9]/} * 1 ))
     case "$DO_SWAP" in *G|*g) WANT_SWAP_GB=${DO_SWAP%[Gg]}; WANT_SWAP_GB=${WANT_SWAP_GB//[^0-9]/} ;; esac
     if [ -f /swapfile ] && [ "${CUR_SWAP_GB:-0}" -ge "${WANT_SWAP_GB:-32}" ]; then
-        ok "takas zaten var: /swapfile ${CUR_SWAP_GB}GB ($(swapon --show=NAME,SIZE --noheadings | head -1))"
+        # Dosya doğru boyutta OLSA DA aktif olmayabilir (WSL yeniden başlayınca
+        # /swapfile kapanır) — "var" demek yetmez, swapon şart.
+        if ! swapon --show=NAME --noheadings | grep -q '/swapfile'; then
+            sudo chmod 600 /swapfile 2>/dev/null
+            sudo swapon /swapfile 2>/dev/null && ok "takas etkinleştirildi: /swapfile ${CUR_SWAP_GB}GB" \
+                || warn "swapon /swapfile başarısız (dosya bozuk olabilir: sudo swapoff -a; sudo rm /swapfile; tekrar --swap 32G)"
+            grep -q '^/swapfile' /etc/fstab 2>/dev/null || \
+                echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+        fi
+        ok "takas: $(swapon --show=NAME,SIZE --noheadings | tr '\n' ' ')"
     else
         say "takas ekleniyor: $DO_SWAP"
         # mevcut (küçük) swapfile aktifse önce kapat, yoksa fallocate başarısız olur
