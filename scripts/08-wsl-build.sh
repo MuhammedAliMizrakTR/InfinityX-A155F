@@ -56,7 +56,24 @@ mkdir -p "$LOGDIR" "$WORK" "$OUT"
 say()  { printf '\n\033[1;36m═══ %s ═══\033[0m\n' "$*"; }
 ok()   { printf '\033[32m✓ %s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
-die()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+die()  {
+    printf '\033[31m✗ %s\033[0m\n' "$*" >&2
+    # Tek dosyada özet: 'cat ~/a15-logs/last-failure.txt' ile paylaşılabilir
+    # (tmux pane kapanınca kanıt kayboluyordu).
+    {
+        printf '=== %s · aşama: %s ===\n%s\n' "$(date '+%F %T')" "${STAGE:-?}" "$*"
+        printf '\n--- ortam ---\nRAM=%sGB swap=%sGB JOBS=%s GOGC=%s GOMEMLIMIT=%s\n' \
+            "$RAM_GB" "$SWAP_GB" "${JOBS:-?}" "${GOGC:-?}" "${GOMEMLIMIT:-?}"
+        printf 'disk: %s\n' "$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')GB"
+        for lf in build soong blobs unpack package; do
+            [ -s "$LOGDIR/$lf.log" ] || continue
+            printf '\n--- %s.log (son 20) ---\n' "$lf"
+            tail -n 20 "$LOGDIR/$lf.log"
+        done
+    } > "$LOGDIR/last-failure.txt" 2>/dev/null || true
+    printf '\033[33m  özet: %s\033[0m\n' "$LOGDIR/last-failure.txt" >&2
+    exit 1
+}
 # Aşama başarısız olduğunda log'un kuyruğunu ekrana basar: aksi halde tmux
 # oturumu sessizce '[exited]' oluyor ve sebep görünmüyordu.
 die_log() {   # $1 = log dosyası, $2 = açıklama
@@ -117,6 +134,10 @@ prebuilts_stage() {
     local pre="$SRC/device/samsung/a15/prebuilts"
     mkdir -p "$pre"
     # 1) kernel tar → boot.img (hazır imaj; kaynak yok)
+    if [ ! -f "$pre/boot.img" ] && [ -f "$KIT/device/samsung/a15/prebuilts/boot.img" ]; then
+        cp -f "$KIT/device/samsung/a15/prebuilts/boot.img" "$pre/boot.img"
+        ok "prebuilts/boot.img ← kit ($(stat -c%s "$pre/boot.img") B)"
+    fi
     if [ ! -f "$pre/boot.img" ]; then
         local ktar=""
         case "$KERNEL_VARIANT" in
@@ -240,7 +261,10 @@ sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyala
     mkdir -p "$SRC/device/samsung" "$SRC/vendor/samsung"
     if command -v rsync >/dev/null 2>&1; then
         rsync -a --delete "$KIT/vendor/samsung/a15/" "$SRC/vendor/samsung/a15/"
-        rsync -a --delete "$KIT/device/samsung/a15/" "$SRC/device/samsung/a15/"
+        # --exclude=prebuilts/: kit'te boot.img yoksa $SRC'de üretilmiş olanı
+        # SİLMESİN (yoksa her --build "boot.img yok" ile ölüyordu)
+        rsync -a --delete --exclude=prebuilts/ \
+            "$KIT/device/samsung/a15/" "$SRC/device/samsung/a15/"
     else
         rm -rf "$SRC/vendor/samsung/a15" "$SRC/device/samsung/a15"
         cp -a "$KIT/vendor/samsung/a15" "$SRC/vendor/samsung/a15"
@@ -497,6 +521,7 @@ if [ "$m_open" -eq 0 ]; then
 fi
 
 for st in "${STAGES[@]}"; do
+    STAGE="$st"
     case "$st" in
         build)   need_space 150 "m bacon" ;;
         package) need_space 45 "paketleme" ;;
