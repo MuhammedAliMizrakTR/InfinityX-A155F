@@ -13,10 +13,20 @@ warn() { printf '\033[33m%s\033[0m\n' "$*"; }
 bad()  { printf '\033[31m%s\033[0m\n' "$*"; }
 
 report() {
-    local pct step avail sw disk outsz last oom
+    local pct step avail sw disk outsz last oom stall laststall
 
     pct="$(grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null | tail -1)"
-    step="$(grep -iE 'soong|kati|ninja|Running globs|Build Succeeded|FAILED' "$LOG" 2>/dev/null | tail -1 | cut -c1-90)"
+    # 'ninja: SISO_EXPERIMENTS=...' / 'ignore missing out error in depfile'
+    # satırları HATA DEĞİL, soong_ui bilgi mesajıdır → aşama sanılmasın
+    step="$(grep -iE 'soong|kati|ninja|Running globs|Build Succeeded|FAILED' "$LOG" 2>/dev/null \
+              | grep -viE 'SISO_EXPERIMENTS|ignore missing out|SISO_|^ninja:$' \
+              | tail -1 | cut -c1-90)"
+    # gerçek derleme satırı varsa onu göster ('[ 12% 8431/70214] building ...')
+    local bline
+    bline="$(grep -E '^\[ *[0-9]+% ' "$LOG" 2>/dev/null | grep -vE '[0-9]+/[0-9]+\]$' | tail -1 | cut -c1-90)"
+    [ -n "$bline" ] && step="$bline"
+    stall="$(grep -c 'memory stall' "$LOG" 2>/dev/null || echo 0)"
+    laststall="$(grep 'memory stall' "$LOG" 2>/dev/null | tail -1 | grep -oE 'memory stall [0-9.]+ms/s')"
     avail="$(awk '/MemAvailable/{printf "%d", $2/1024/1024}' /proc/meminfo)"
     sw="$(free -g | awk '/Swap:/{print $2}')"
     disk="$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')"
@@ -30,6 +40,7 @@ report() {
     printf '  RAM      : available %s GB   swap %s GB   out %s\n' "$avail" "$sw" "${outsz:-?}"
     printf '  disk     : %s GB boş\n' "$disk"
     printf '  log      : %s\n' "$last"
+    [ "${stall:-0}" -gt 0 ] && printf '  stall    : %s kez  (%s) — soong GC\n' "$stall" "${laststall:-?}"
 
     [ "$oom" -gt 0 ] && bad "  !! dmesg: $oom kez OOM kill görüldü → GOGC/GOMEMLIMIT/JOBS düşür"
     if [ "${avail:-99}" -lt 2 ]; then

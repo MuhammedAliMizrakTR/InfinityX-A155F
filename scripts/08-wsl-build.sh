@@ -55,6 +55,7 @@ done
 mkdir -p "$LOGDIR" "$WORK" "$OUT"
 say()  { printf '\n\033[1;36m═══ %s ═══\033[0m\n' "$*"; }
 ok()   { printf '\033[32m✓ %s\033[0m\n' "$*"; }
+note() { printf '\033[90m· %s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
 die()  {
     printf '\033[31m✗ %s\033[0m\n' "$*" >&2

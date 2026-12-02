@@ -82,7 +82,11 @@ for kv in "${CFG_ARGS[@]:-}"; do
     esac
 done
 [ -n "$MEM" ]  || MEM="$(( HOST * 6 / 10 ))GB"
-[ -n "$SWAP" ] || SWAP="$(( HOST * 6 / 10 ))GB"
+# WSL'in kendi takası (C: üzerinde swap.vhdx) yerine /swapfile kullanıyoruz;
+# ikisi birlikte çift disk + çift vhdx demek. /swapfile varsa swap=0.
+if [ -z "$SWAP" ]; then
+    if [ -f /swapfile ]; then SWAP="0"; else SWAP="$(( HOST * 6 / 10 ))GB"; fi
+fi
 [ -n "$CPU" ]  || CPU="$(( CPUS > 4 ? CPUS - 2 : CPUS ))"
 
 say "── ölçüm ──────────────────────────────────────────"
@@ -105,6 +109,7 @@ BODY="[wsl2]
 # WSL parser'ı değerin parçası sayabilir)
 memory=${MEM}
 processors=${CPU}
+# swap=0 → WSL kendi takas vhdx'ini açmaz; /swapfile (varsa) kullanılır
 swap=${SWAP}
 # boşta RAM'i Windows'a geri verir (WSL 2.0+; desteklemiyorsa yok sayılır)
 autoMemoryReclaim=gradual
@@ -127,7 +132,8 @@ cat <<'EOF'
      wsl --shutdown
 2) 10 saniye bekle, WSL terminalini yeniden aç
 3) doğrula:  free -h     → toplam ~<memory>, swap ~<swap>
-4) derle:    JOBS=4 bash ~/a15-kit2/scripts/08-wsl-build.sh --build --package
+4) takas:    bash ~/a15-kit2/scripts/07-wsl-setup.sh --swap 32G --skip-apt
+   derle:    JOBS=4 bash ~/a15-kit2/scripts/08-wsl-build.sh --build --package
 
 Not: wsl --shutdown çalışan derlemeyi de kapatır (out/ silinmez, m bacon
 kaldığı yerden devam eder — soong analizi baştan yapılır, ~10-20 dk).
