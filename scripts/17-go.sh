@@ -45,6 +45,10 @@ if [ "$RAM_GB" -le 18 ] && [ "$WITH_GAPPS" = "true" ] && [ "$MODE" = "run" ]; th
     warn "RAM ${RAM_GB} GB + GAPPS: analiz uzun sürer; sıkışırsa '--gapps0' ile hafif mod"
 fi
 
+case "$PWD" in
+    /mnt/*) bad "şu an $PWD → takas/rsync için 'cd ~' gerekli"; PROBLEMS=$((PROBLEMS+1)) ;;
+esac
+
 say "1/6  Ortam"
 printf '  RAM %s GB (available %s)   swap %s GB   swappiness %s   disk %s GB\n' \
     "$RAM_GB" "$AVAIL_GB" "$SWAP_GB" "$SWAPPINESS" "$DISK_GB"
@@ -61,8 +65,8 @@ fi
 
 say "2/6  Takas"
 if [ "$SWAP_GB" -lt 48 ]; then
-    bad "swap yalnız ${SWAP_GB} GB → 16 GB RAM ile analiz (28 GB RSS) için az; 96 GB önerilir"
-    printf '   çözüm: bash %s/scripts/07-wsl-setup.sh --swap %s --skip-apt\n' "$KIT" "$SWAP_TARGET"
+    bad "swap yalnız ${SWAP_GB} GB → ${RAM_GB} GB RAM ile analiz (28 GB RSS) için az; $SWAP_TARGET önerilir"
+    printf '   çözüm: cd ~ && bash %s/scripts/07-wsl-setup.sh --swap %s --skip-apt\n' "$KIT" "$SWAP_TARGET"
     PROBLEMS=$((PROBLEMS+1))
 else
     ok "swap ${SWAP_GB} GB yeterli"
@@ -71,7 +75,7 @@ if [ "${SWAP_GB:-0}" -eq 0 ]; then
     warn "swap yok → swappiness anlamsız (önce takas kur)"
 elif [ "$SWAPPINESS" -lt 100 ]; then
     bad "vm.swappiness=$SWAPPINESS (100 olmalı; RAM dolunca OOM killer devreye girer)"
-    printf '   çözüm: bash %s/scripts/07-wsl-setup.sh --swap %s --skip-apt\n' "$KIT" "$SWAP_TARGET"
+    printf '   çözüm: cd ~ && bash %s/scripts/07-wsl-setup.sh --swap %s --skip-apt\n' "$KIT" "$SWAP_TARGET"
     PROBLEMS=$((PROBLEMS+1))
 else
     ok "vm.swappiness=$SWAPPINESS (RAM dolunca takasa iter, OOM yok)"
