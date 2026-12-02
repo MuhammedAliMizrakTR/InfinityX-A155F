@@ -32,6 +32,8 @@ report() {
         senv="$(tr '\0' '\n' < "/proc/$sbpid/environ" 2>/dev/null \
                 | grep -E '^(GOGC|GOMEMLIMIT)=' | tr '\n' ' ')"
         rss="$(awk '/VmRSS/{printf "%d", $2/1024}' "/proc/$sbpid/status" 2>/dev/null)"
+        scpu="$(ps -o %cpu= -p "$sbpid" 2>/dev/null | tr -d ' ')"
+        setime="$(ps -o etime= -p "$sbpid" 2>/dev/null | tr -d ' ')"
     fi
     stall="$(awk '/memory stall/{n++} END{printf "%d", n+0}' "$LOG" 2>/dev/null)"
     laststall="$(grep 'memory stall' "$LOG" 2>/dev/null | tail -1 | grep -oE 'memory stall [0-9.]+ms/s')"
@@ -57,7 +59,14 @@ report() {
     printf '  aşama    : %s\n' "${step:-—}"
     printf '  RAM      : available %s GB   swap %s GB\n' "$avail" "$sw"
     printf '  out      : %s (%+d MB / tur)  log yaşı %ss\n' "${outsz:-?}" "${delta:-0}" "${age:-?}"
-    [ -n "${sbpid:-}" ] && printf '  soong    : pid %s  RSS %s MB  env[%s]\n' "$sbpid" "${rss:-?}" "${senv:-BOŞ!}"
+    if [ -n "${sbpid:-}" ]; then
+        printf '  soong    : pid %s  CPU %s%%  RSS %s MB  yaş %s  env[%s]\n' \
+            "$sbpid" "${scpu:-?}" "${rss:-?}" "${setime:-?}" "${senv:-BOŞ!}"
+        # analiz aşamasında out BÜYÜMEZ; ilerleme CPU ile ölçülür
+        if [ "${scpu%%.*}" -lt 20 ] 2>/dev/null && [ "${stall:-0}" -gt 0 ]; then
+            warn "  ! soong CPU %%%s + stall → takasta kilitli (analiz ilerlemiyor)" "$scpu"
+        fi
+    fi
     printf '  disk     : %s GB boş\n' "$disk"
     printf '  log      : %s\n' "$last"
     [ "${stall:-0}" -gt 0 ] && printf '  stall    : %s kez  (%s) — soong GC\n' "$stall" "${laststall:-?}"
