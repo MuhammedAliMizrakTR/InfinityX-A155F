@@ -167,3 +167,20 @@ Yardım isterken şunları gönder: `tail -60 ~/a15-logs/build.log` ve
    (C0→C5 planı, `docs/05`)
 3. SIM düşmesi olursa: `tools/soak-sim.sh` + `modules/simfix`
 4. `docs/09-TEST.md` kontrol listesi
+
+## Derlemeyi izleme (yeni)
+
+`m bacon` 4–6 saat sürer; tmux pane'inde beklemek yerine ayrı terminalde:
+
+```bash
+bash ~/a15-kit2/scripts/15-watch.sh        # 15 sn'de bir: ilerleme, RAM, swap, disk, OOM
+bash ~/a15-kit2/scripts/15-watch.sh 15 1   # tek seferlik rapor
+```
+
+İzleyici şunları basar: son `[ NN% x/y]` satırı, soong/kati aşaması, `out` boyutu,
+`MemAvailable`, swap, disk ve dmesg'deki OOM sayısı. RAM 2 GB'ın altına inerse
+`GOGC=15 GOMEMLIMIT=9GiB JOBS=4` önerir; `last-failure.txt` tazeyse derlemenin
+öldüğünü söyler.
+
+`Running globs...` satırı normaldir (blueprint taraması, 1–3 dk); ardından
+`[ 1% ...]` derleme satırları gelir.
