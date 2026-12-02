@@ -8,8 +8,8 @@
 # 1) kit'i güncelle
 cd ~/a15-kit2 && git fetch --depth 1 origin arena/d8424e6a-infinityx-a155f -q && git checkout -q FETCH_HEAD
 
-# 2) WSL'e RAM tavanı koy (PC ölmesin) — 24 GB
-bash ~/a15-kit2/scripts/16-wslconfig.sh --memory 24G --cpu 10
+# 2) WSL'e RAM tavanı koy — 16 GB (Windows idle'da 12-14 GB kullanıyor, 16 GB ona kalır)
+bash ~/a15-kit2/scripts/16-wslconfig.sh --memory 16G --cpu 10
 ```
 
 **PowerShell'de:**
@@ -21,12 +21,13 @@ wsl --shutdown
 10 saniye bekle, WSL terminalini **yeniden aç**, sonra:
 
 ```bash
-# 3) büyük takas (64 GB, swappiness=100) — sudo şifresi ister
-bash ~/a15-kit2/scripts/07-wsl-setup.sh --swap 64G --skip-apt
-free -h && swapon --show          # 24 GB RAM + 64 GB /swapfile görmelisin
+# 3) büyük takas (96 GB, swappiness=100) — sudo şifresi ister
+bash ~/a15-kit2/scripts/07-wsl-setup.sh --swap 96G --skip-apt
+free -h && swapon --show          # 16 GB RAM + 96 GB /swapfile görmelisin
 
-# 4) tam derleme (kontroller + tmux) — TEK KOMUT
-bash ~/a15-kit2/scripts/17-go.sh
+# 4) tam derleme — TEK KOMUT
+bash ~/a15-kit2/scripts/17-go.sh --gapps0     # İLK derleme: GApps'sız (önerilen, ~2 sa kısa)
+#    GApps'lı istersen:  bash ~/a15-kit2/scripts/17-go.sh
 ```
 
 `17-go.sh` 6 kontrol yapar; **biri bile geçmezse derleme başlatmaz** ve çözüm
@@ -40,12 +41,13 @@ bash ~/a15-kit2/scripts/17-go.sh --check
 
 | Aşama | Süre | Gösterge |
 |---|---|---|
-| soong analizi | 60–90 dk | `Running globs...` → `[100% 2/2] analyzing Android.bp` |
+| soong analizi | 60–90 dk (16 GB'da **90–120 dk**) | `Running globs...` → `[100% 2/2] analyzing Android.bp` |
 | kati/make | ~3 dk | `[100% 43/43] finishing Make packaging rules` |
 | derleme (ninja, -j4) | 4–6 sa | `[ 1% ...]` → `[ 99% ...]` |
 | paketleme | 25–40 dk | `✓ AP tar: ~/a15-out/AP_SM-A155F_....tar` |
 
-Toplam: **6–8 saat**. Bilgisayarı prize tak, uyku kapalı:
+Toplam: **6–8 saat** (GApps'sız ~5–6 saat; 16 GB RAM yüzünden analiz uzar).
+Bilgisayarı prize tak, uyku kapalı:
 
 ```powershell
 powercfg /change standby-timeout-ac 0
@@ -75,6 +77,18 @@ tail -40 ~/a15-logs/build.log
 - ❌ `wsl --shutdown`
 - ❌ `03 --blobs`, `02 --unpack` (dosya dokunuşu = analiz baştan)
 - ⚠️ Kit güncellemesi yalnız derleme bittikten sonra
+
+## 16 GB RAM kararının bedeli (kullanıcı şartı: Windows'a 16 GB kalsın)
+
+| | 16 GB WSL (seçilen) | 24 GB WSL |
+|---|---|---|
+| Windows'a kalan | **16 GB** (idle 12-14 GB → rahat) | 8 GB (sıkışık) |
+| Analiz süresi | 90–120 dk (12+ GB takasta) | 60–90 dk |
+| OOM riski | Yok (96 GB takas) | Yok (64 GB takas) |
+| Öneri | **İlk derleme `--gapps0`** → modül az, süre kısalır | — |
+
+`--gapps0` çıktısı: GApps'sız ama **boot eden** ROM. GApps'lı ikinci derleme,
+ROM açıldıktan sonra (veya gece boyu) yapılır.
 
 ## Bugün kanıtlanan gerçekler (tekrar denemeyelim)
 
