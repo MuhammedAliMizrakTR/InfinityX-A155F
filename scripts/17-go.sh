@@ -14,7 +14,7 @@ set -uo pipefail
 KIT="${KIT:-$HOME/a15-kit2}"
 SRC="${SRC:-$HOME/infinity-x}"
 LOGDIR="${LOGDIR:-$HOME/a15-logs}"
-RAM_MAX_GB="${RAM_MAX_GB:-16}"      # WSL tavanı: Windows'a 16 GB kalır
+RAM_MAX_GB="${RAM_MAX_GB:-20}"      # WSL tavanı: Windows'a ~12 GB kalır
 SWAP_TARGET="${SWAP_TARGET:-96G}"   # /swapfile: analiz 28 GB RSS istiyor
 JOBS="${JOBS:-4}"
 MODE="run"; WITH_GAPPS="${WITH_GAPPS:-true}"
@@ -40,9 +40,9 @@ AVAIL_GB=$(awk '/MemAvailable/{printf "%d", $2/1048576}' /proc/meminfo)
 DISK_GB=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9')
 SWAPPINESS=$(cat /proc/sys/vm/swappiness 2>/dev/null || echo 0)
 
-# 16 GB RAM + GAPPS'lı analiz: çok yavaş (90-120 dk) → uyar
-if [ "$RAM_GB" -le 16 ] && [ "$WITH_GAPPS" = "true" ] && [ "$MODE" = "run" ]; then
-    warn "RAM ${RAM_GB} GB + GAPPS: analiz 90-120 dk sürer. İlk derleme için '--gapps0' önerilir"
+# GAPPS'lı analiz 28 GB RSS ister; 20 GB'da ~8-12 GB takasa gider (70-100 dk)
+if [ "$RAM_GB" -le 18 ] && [ "$WITH_GAPPS" = "true" ] && [ "$MODE" = "run" ]; then
+    warn "RAM ${RAM_GB} GB + GAPPS: analiz uzun sürer; sıkışırsa '--gapps0' ile hafif mod"
 fi
 
 say "1/6  Ortam"
