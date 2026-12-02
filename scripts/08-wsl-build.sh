@@ -325,6 +325,19 @@ ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does
 }
 
 sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyalar
+    # NEDEN DAMGA: rsync -a dosyaları kit'teki mtime ile yazar. 'git checkout'
+    # her dosyanın mtime'ını değiştirdiği için, kit güncellemesi olmasa bile
+    # rsync tüm ağacı yeniden yazıyor → soong "Android.bp/.mk değişti" sanıp
+    # 60 DAKİKALIK analizi baştan yapıyor. Ağaç aynıysa rsync'i ATLIYORUZ.
+    local stamp="$WORK/.kit-sync.stamp" want
+    want="$(git -C "$KIT" rev-parse HEAD 2>/dev/null || echo yok)"
+    want="$want-$( { git -C "$KIT" status --porcelain device vendor 2>/dev/null || true; } | md5sum | cut -c1-8)"
+    if [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$want" ] \
+       && [ -f "$SRC/device/samsung/a15/device.mk" ] && [ -f "$SRC/vendor/samsung/a15/a15-vendor.mk" ]; then
+        ok "ağaçlar zaten eşit (kit $want) — rsync atlandı (soong yeniden analiz etmez)"
+        return 0
+    fi
+
     mkdir -p "$SRC/device/samsung" "$SRC/vendor/samsung"
     if command -v rsync >/dev/null 2>&1; then
         rsync -a --delete "$KIT/vendor/samsung/a15/" "$SRC/vendor/samsung/a15/"
@@ -337,6 +350,7 @@ sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyala
         cp -a "$KIT/vendor/samsung/a15" "$SRC/vendor/samsung/a15"
         cp -a "$KIT/device/samsung/a15" "$SRC/device/samsung/a15"
     fi
+    mkdir -p "$WORK"; printf '%s\n' "$want" > "$stamp" 2>/dev/null || true
     [ -d "$SRC/vendor/samsung/a15" ] || die "vendor ağacı $SRC'ye kopyalanamadı"
     return 0
 }
