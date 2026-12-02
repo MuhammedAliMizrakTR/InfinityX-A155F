@@ -324,6 +324,14 @@ ensure_webview_apk() {   # soong: external/chromium-webview ... webview.apk does
     return 0
 }
 
+maybe_sync() {   # SKIP_SYNC=1 → ağaca hiç dokunma (soong cache'i korunur)
+    if [ "${SKIP_SYNC:-0}" = "1" ]; then
+        ok "SKIP_SYNC=1 → kit ağaçları senkronize EDİLMEDİ (soong cache'i korunur)"
+        return 0
+    fi
+    sync_trees
+}
+
 sync_trees() {   # kit ağaçlarını (device + vendor) kaynak ağacına kopyalar
     # NEDEN DAMGA: rsync -a dosyaları kit'teki mtime ile yazar. 'git checkout'
     # her dosyanın mtime'ını değiştirdiği için, kit güncellemesi olmasa bile
@@ -528,7 +536,7 @@ build_stage() {
     # SIRA ÖNEMLİ: önce kit ağaçlarını $SRC'ye eşitle (device.mk/BoardConfig
     # düzeltmeleri buradan geçer), sonra prebuilts (boot.img) üret — aksi halde
     # rsync --delete taze boot.img'i siler.
-    sync_trees
+    maybe_sync
     ensure_webview_apk
     ensure_exfat_progs
     [ -d "$SRC/vendor/samsung/a15/proprietary" ] || die "blob'lar yok (önce --blobs)"
@@ -571,7 +579,7 @@ build_stage() {
 soong_stage() {   # yalnızca blueprint/soong ayrıştırma: "m nothing"
     say "soong bootstrap (m nothing) — 5-15 dk, bellek sınavı"
     [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
-    sync_trees
+    maybe_sync
     ensure_webview_apk
     ensure_exfat_progs
     cd "$SRC" || die "cd $SRC"
