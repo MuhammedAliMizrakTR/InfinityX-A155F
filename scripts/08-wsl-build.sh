@@ -37,6 +37,8 @@ KERNEL_VARIANT="${KERNEL_VARIANT:-bakasu}"
 REPO_URL="${REPO_URL:-https://github.com/ProjectInfinity-X/manifest}"
 BRANCH="${BRANCH:-17}"
 LOGDIR="${LOGDIR:-$HOME/a15-logs}"
+ORIG_ARGS="$*"
+trap on_exit EXIT
 
 STAGES=()
 while [ $# -gt 0 ]; do
@@ -53,11 +55,30 @@ done
 [ ${#STAGES[@]} -gt 0 ] || { sed -n '2,18p' "$0"; exit 2; }
 
 mkdir -p "$LOGDIR" "$WORK" "$OUT"
+# Her çıkışta iz bırak: 'tmux [exited]' olup ekranda hiçbir şey kalmadığında
+# da sebep görülebilsin (die() ayrıca last-failure.txt yazar).
+on_exit() {
+    local rc=$? ; [ "$rc" -eq 0 ] && return 0
+    {
+        printf '%s · aşama=%s · çıkış=%s\n' "$(date '+%F %T')" "${STAGE:-?}" "$rc"
+        printf 'komut: %s %s\n' "$(basename "${BASH_SOURCE[0]}")" "${ORIG_ARGS:-}"
+        printf 'RAM=%sGB swap=%sGB JOBS=%s\n' "${RAM_GB:-?}" "${SWAP_GB:-?}" "${JOBS:-?}"
+        for lf in build soong blobs unpack package; do
+            [ -s "$LOGDIR/$lf.log" ] || continue
+            printf '\n--- %s.log (son 8) ---\n' "$lf"
+            tail -n 8 "$LOGDIR/$lf.log"
+        done
+    } > "$LOGDIR/last-exit.txt" 2>/dev/null || true
+    [ -z "${_DIE_RAN:-}" ] && \
+        printf '\033[33m  özet: %s (çıkış=%s)\033[0m\n' "$LOGDIR/last-exit.txt" "$rc" >&2
+}
+
 say()  { printf '\n\033[1;36m═══ %s ═══\033[0m\n' "$*"; }
 ok()   { printf '\033[32m✓ %s\033[0m\n' "$*"; }
 note() { printf '\033[90m· %s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
 die()  {
+    _DIE_RAN=1
     printf '\033[31m✗ %s\033[0m\n' "$*" >&2
     # Tek dosyada özet: 'cat ~/a15-logs/last-failure.txt' ile paylaşılabilir
     # (tmux pane kapanınca kanıt kayboluyordu).
