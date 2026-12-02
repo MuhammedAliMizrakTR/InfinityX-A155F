@@ -76,6 +76,7 @@ if [ "${SWAP_GB:-0}" -eq 0 ]; then
 elif [ "$SWAPPINESS" -lt 100 ]; then
     bad "vm.swappiness=$SWAPPINESS (100 olmalı; RAM dolunca OOM killer devreye girer)"
     printf '   çözüm: cd ~ && bash %s/scripts/07-wsl-setup.sh --swap %s --skip-apt\n' "$KIT" "$SWAP_TARGET"
+    printf '   hızlı : printf "vm.swappiness=100\\nvm.overcommit_memory=1\\nvm.vfs_cache_pressure=50\\n" | sudo tee /etc/sysctl.d/99-a15-build.conf && sudo sysctl --system\n'
     PROBLEMS=$((PROBLEMS+1))
 else
     ok "vm.swappiness=$SWAPPINESS (RAM dolunca takasa iter, OOM yok)"

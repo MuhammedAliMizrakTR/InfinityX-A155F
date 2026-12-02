@@ -98,6 +98,18 @@ vm.vfs_cache_pressure=50'
 fi
 
 if [ -n "$DO_SWAP" ]; then
+    # WSL kendi takasını (.wslconfig swap=) /dev/sdX olarak açmış olabilir;
+    # o zaman ikinci bir /swapfile yaratmak gereksiz (disk + karışıklık).
+    TOT_SWAP_GB=$(free -g | awk '/Swap:/{print $2}')
+    WANT_ONLY=${DO_SWAP%[Gg]}; WANT_ONLY=${WANT_ONLY//[^0-9]/}
+    if [ "${TOT_SWAP_GB:-0}" -ge "${WANT_ONLY:-0}" ] && [ "${WANT_ONLY:-0}" -gt 0 ] \
+       && ! swapon --show=NAME --noheadings | grep -q '/swapfile'; then
+        ok "takas zaten yeterli: ${TOT_SWAP_GB}GB ($(swapon --show=NAME --noheadings | tr '\n' ' ')) → /swapfile oluşturulmadı"
+        DO_SWAP=""
+    fi
+fi
+
+if [ -n "$DO_SWAP" ]; then
     CUR_SWAP_GB=0
     [ -f /swapfile ] && CUR_SWAP_GB=$(( $(stat -c%s /swapfile) / 1024 / 1024 / 1024 ))
     WANT_SWAP_GB=$(( ${DO_SWAP//[^0-9]/} * 1 ))
