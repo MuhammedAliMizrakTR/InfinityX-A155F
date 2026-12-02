@@ -244,3 +244,30 @@ bayat ara dosyaları silip yeniden üretir. Kilitlenme kriteri şudur:
 ```
 10 dakika boyunca +0 MB   VE   log yaşı > 600 s
 ```
+
+## soong_build bellek davranışı (ölçülmüş)
+
+Bu ağaçta (70.214 hedef) saha ölçümleri:
+
+| Koşu | RAM | GOGC | GOMEMLIMIT | Sonuç |
+|---|---|---|---|---|
+| A | 29 GB | – | – | analiz 30 dk'da bitti, RSS ~30 GB |
+| B | 18 GB | 25 | 9GiB | **OOM** (anon-rss 18.7 GB) |
+| C | 30 GB | 15 | 12GiB | RSS 28.6 GB, CPU 604%, `stall` 1.0 s/s, **çalışıyor** |
+
+Dersler:
+
+1. **`GOMEMLIMIT` yumuşak sınırdır.** Canlı heap limitin üstündeyse Go GC sürekli
+   çalışır ama belleği geri veremez → "GC ölüm sarmalı" (`memory stall` saniyede
+   1 s'ye kadar). Limiti canlı heap'in **altına** indirmek işi kötüleştirir.
+2. **`ps` RSS, mmap'lenmiş dosyaları da sayar.** soong on binlerce `Android.bp`
+   dosyasını haritalar; bu sayfalar file-backed'dır, heap değildir. Gerçek heap
+   `GODEBUG=gctrace=1` ile görülür.
+3. **Analiz aşamasında `out` büyümez** (bellekte yürür). İlerleme göstergesi
+   `soong_build`'in **%CPU**'sudur, disk değil.
+4. `pgrep -f soong_build` → `/bin/sh -c ...` sarmalayıcısını yakalar (`comm=sh`,
+   `%CPU 0`, `env` boş). Doğrusu: `pgrep -x soong_build`.
+
+Pratik strateji: 32 GB host'ta **RAM 22–24 GB + 32 GB `/swapfile` + sabır**.
+`GOMEMLIMIT`'i 12 GiB civarında tut, daha aşağı indirme. OOM tekrarlarsa
+`WITH_GAPPS=false` ile ilk derleme yap (modül sayısı düşer).
