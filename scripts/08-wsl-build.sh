@@ -107,9 +107,17 @@ die_log() {   # $1 = log dosyası, $2 = açıklama
 # GC'yi sıklaştırır; GOGC küçük = daha erken/daha sık GC = daha az RSS.
 # RAM < 32 GB makinelerde bu, build'in ölmesini engelleyen tek pratik yol.
 tune_go() {
-    GOGC="${GOGC:-25}"
+    # ÖLÇÜLMÜŞ DERS (bkz. docs/14): GOMEMLIMIT canlı heap'in ALTINDA kalırsa Go
+    # sürekli GC yapar ama belleği geri veremez → "GC ölüm sarmalı":
+    #   GOGC=15 GOMEMLIMIT=12GiB → RSS 30GB + swap 32GB DOLU, stall 6.2 s/s
+    #   GOGC=40 GOMEMLIMIT=19GiB → analiz 30 dk'da BİTTİ
+    # Bu yüzden limit yüksek tutulur (RAM'in ~3/4'ü, en fazla 20GiB), GOGC da
+    # düşürülmez. Kullanıcı env ile ezebilir.
+    GOGC="${GOGC:-60}"
     if [ -z "${GOMEMLIMIT:-}" ]; then
-        local gb=$(( RAM_GB / 2 )); [ "$gb" -gt 12 ] && gb=12; [ "$gb" -lt 6 ] && gb=6
+        local gb=$(( RAM_GB * 3 / 4 ))
+        [ "$gb" -gt 20 ] && gb=20
+        [ "$gb" -lt 8 ] && gb=8
         GOMEMLIMIT="${gb}GiB"
     fi
     export GOGC GOMEMLIMIT
