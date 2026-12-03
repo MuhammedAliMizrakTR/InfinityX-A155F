@@ -212,5 +212,9 @@ grep -q 'güncel değil' "$ROOT/scripts/20-resume.sh" && ok "20-resume bayat kit
 [ -f "$ROOT/scripts/a15_manifest_fallback.py" ] && ok "manifest fallback var" || bad "fallback yok"
 grep -q '.a15-bin' "$ROOT/scripts/20-resume.sh" && ok "20-resume şimi PATH'e ekliyor" || bad "şim PATH'e eklenmiyor"
 
+[ -x "$ROOT/scripts/26-doctor.sh" ] && ok "26-doctor var" || bad "26-doctor yok"
+grep -q 'invocations.log' "$ROOT/scripts/25-repo-shim.sh" && ok "şim çağrı kaydı tutuyor" || bad "şim kaydı yok"
+grep -q 'düşen kenar' "$ROOT/scripts/20-resume.sh" && ok "20-resume post-mortem" || bad "post-mortem yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

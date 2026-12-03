@@ -330,7 +330,11 @@ for attempt in 1 2 3 4 5; do
         fi
     fi
     failed_edge="$(grep -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed 's/^FAILED: //')"
-    [ -n "$failed_edge" ] && warn "düşen kenar: $failed_edge"
+    if [ -n "$failed_edge" ]; then
+        warn "düşen kenar: $failed_edge"
+        grep -A2 -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed -n '2,3p' | cut -c1-200 | sed 's/^/   komut: /'
+        grep -m2 'GitPopenCommandError\|a15-repo-shim' "$NLOG" 2>/dev/null | cut -c1-160 | sed 's/^/   repo:  /'
+    fi
     break
 done
 if [ "$krc" -ne 0 ]; then

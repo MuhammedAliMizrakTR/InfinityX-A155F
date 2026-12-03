@@ -82,6 +82,13 @@ cat > "$TARGET.tmp" <<SHIM
 # Gerçek repo başarısız olursa 'manifest' için yedek manifest üretir.
 REAL_REPO="$REAL"
 FALLBACK="$FALLBACK"
+SRC_DIR="\$(cd "\$(dirname "\$0")/.." && pwd)"
+LOG="\$SRC_DIR/.a15-bin/invocations.log"
+
+# her çağrıyı kaydet (teşhis: adım repo'yu bizim şimden mi çağırıyor?)
+if [ -n "\${A15_SHIM_LOG:-1}" ]; then
+    printf '%s | cwd=%s | argv=%s\n' "\$(date -u +%H:%M:%S)" "\$PWD" "\$*" >> "\$LOG" 2>/dev/null || true
+fi
 
 "\$REAL_REPO" "\$@"
 rc=\$?
@@ -107,6 +114,7 @@ ROOT="\${ANDROID_BUILD_TOP:-\$PWD}"
 if [ -n "\$out" ]; then
     python3 "\$FALLBACK" --src "\$ROOT" --out "\$out" >&2 || exit "\$rc"
     echo "a15-repo-shim: gerçek 'repo manifest' başarısız (rc=\$rc) → yedek manifest: \$out" >&2
+    printf '%s | FALLBACK kullanıldı → %s\n' "\$(date -u +%H:%M:%S)" "\$out" >> "\$LOG" 2>/dev/null || true
     exit 0
 fi
 python3 "\$FALLBACK" --src "\$ROOT" || exit "\$rc"
