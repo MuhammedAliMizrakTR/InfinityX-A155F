@@ -19,7 +19,7 @@ Kullanım:
   python3 23-products-guard.py --dry-run       # sadece raporla
   python3 23-products-guard.py --restore       # .disabled-a15 dosyalarını geri al
 """
-import argparse, glob, os, re, sys
+import argparse, glob, os, re, shutil, sys
 
 VARIANTS = ("userdebug", "user", "eng")
 
@@ -43,6 +43,33 @@ def analyse(path):
 
     missing = sorted(c for c in choices if c not in products)
     return missing, sorted(products)
+
+
+def prune_module_list(src, outdir="out"):
+    """soong'un ürettiği out/.module_paths/AndroidProducts.mk.list içindeki
+    artık var olmayan yolları çıkar (product_config.mk:151 bu dosyayı okur)."""
+    p = os.path.join(src, outdir, ".module_paths", "AndroidProducts.mk.list")
+    if not os.path.exists(p):
+        return 0, 0
+    try:
+        lines = [l.rstrip("\n") for l in open(p, errors="replace")]
+    except OSError:
+        return 0, 0
+    keep, dropped = [], []
+    for l in lines:
+        t = l.strip()
+        if not t:
+            keep.append(l); continue
+        rel = t[2:] if t.startswith("./") else t
+        if os.path.exists(os.path.join(src, rel)):
+            keep.append(l)
+        else:
+            dropped.append(t)
+    if dropped:
+        shutil.copy2(p, p + ".bak-a15")
+        with open(p, "w") as fh:
+            fh.write("\n".join(keep) + ("\n" if keep else ""))
+    return len(dropped), len(keep)
 
 
 def includes_of(path):
@@ -117,6 +144,11 @@ def main():
             os.rename(f, f + ".disabled-a15")
             print("✓ kapatıldı: %s.disabled-a15" % rel)
             n += 1
+        if not a.dry_run:
+            dropped, kept = prune_module_list(src)
+            if dropped:
+                print("· out/.module_paths/AndroidProducts.mk.list: %d eski yol çıkarıldı (%d kaldı)"
+                      % (dropped, kept))
         print("\n%d dosya kapatıldı (geri: --restore)" % n if not a.dry_run else "\n(dry-run)")
         return 0
 
@@ -145,6 +177,10 @@ def main():
 
     if not broken:
         print("✓ tüm AndroidProducts.mk tutarlı (%d dosya)" % len(files))
+        dropped, kept = prune_module_list(src)
+        if dropped:
+            print("· out/.module_paths/AndroidProducts.mk.list: %d eski yol çıkarıldı (%d kaldı)"
+                  % (dropped, kept))
         return 0
 
     for f, why in sorted(broken.items()):
@@ -159,6 +195,10 @@ def main():
 
     if not a.dry_run:
         print("\n%d kırık dosya devre dışı bırakıldı" % len(broken))
+        dropped, kept = prune_module_list(src)
+        if dropped:
+            print("· out/.module_paths/AndroidProducts.mk.list: %d eski yol çıkarıldı (%d kaldı)"
+                  % (dropped, kept))
     return 0
 
 
