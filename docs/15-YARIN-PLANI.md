@@ -57,8 +57,9 @@ powercfg /change monitor-timeout-ac 15
 ## İzleme
 
 ```bash
-tmux attach -t a15                    # canlı ekran (Ctrl+B sonra D ile ayrıl)
-bash ~/a15-kit2/scripts/15-watch.sh 30   # ilerleme + RAM + swap + OOM
+tmux attach -t a15                       # canlı ekran (Ctrl+B sonra D ile ayrıl)
+bash ~/a15-kit2/scripts/18-health.sh -w 30   # KOKPİT: faz · % · ETA · CPU · RAM/swap · out
+bash ~/a15-kit2/scripts/15-watch.sh 30       # sade özet
 tail -f ~/a15-logs/all8.log           # ham log
 ```
 

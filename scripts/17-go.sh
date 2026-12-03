@@ -147,6 +147,7 @@ ok "tmux oturumu 'a15' başlatıldı"
 cat <<EOF
 
   izlemek için : tmux attach -t a15
+  kokpit       : bash $KIT/scripts/18-health.sh -w 30   (faz · % · ETA · CPU · RAM)
   özet         : bash $KIT/scripts/15-watch.sh 30
   canlı log    : tail -f $LOG
   ölüm özeti   : cat $LOGDIR/last-failure.txt $LOGDIR/last-exit.txt
