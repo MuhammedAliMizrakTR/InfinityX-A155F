@@ -66,6 +66,8 @@ NINJA="prebuilts/build-tools/$HOST_TAG/bin/ninja"
 SOONG_NINJA="$OUT/soong/build.$PRODUCT.ninja"
 
 # ── ön koşullar ────────────────────────────────────────────────────────────
+VER="$(git -C "$(dirname "$0")/.." rev-parse --short HEAD 2>/dev/null || echo yerel)"
+printf '%s20-resume sürümü: %s%s\n' "$D" "$VER" "$R"
 say "ön koşullar"
 if [ "$MODE" != "dry" ]; then
     [ -x "$CKATI" ] || die "$CKATI yok (prebuilts/build-tools eksik)"
@@ -88,6 +90,13 @@ if [ -f "$DEDUPE" ] && [ -f "$OUT/soong/installs-$PRODUCT.mk" ]; then
     python3 "$DEDUPE" --src "$SRC" --product "$DEVICE" --prune-missing 2>&1 | sed 's/^/   /'
 else
     warn "dedupe atlandı (19-dedupe.py veya installs-*.mk yok)"
+fi
+
+# ── kırık ürün listeleri (yarım sync) ──────────────────────────────────────
+GUARD="$(cd "$(dirname "$0")" && pwd)/23-products-guard.py"
+if [ -f "$GUARD" ] && [ "$MODE" != "dry" ]; then
+    say "ürün listesi denetimi (AndroidProducts.mk)"
+    python3 "$GUARD" --src "$SRC" 2>&1 | sed 's/^/   /'
 fi
 
 # ── prebuilts: boot.img / kernel / dtbo / vendor_boot ──────────────────────
@@ -263,7 +272,8 @@ for attempt in 1 2 3 4; do
     kati_run
     krc=$?
     [ "$krc" -eq 0 ] && break
-    apf="$(grep -oE "^[^:]+AndroidProducts\.mk" "$HOME/a15-logs/kati-resume.log" 2>/dev/null | tail -1)"
+    apf="$(grep -oE "^[[:space:]]*[^:[:space:]]+AndroidProducts\.mk" "$HOME/a15-logs/kati-resume.log" 2>/dev/null \
+           | tail -1 | tr -d '[:space:]')"
     if [ -n "$apf" ] && [ -f "$apf" ] \
        && grep -q "COMMON_LUNCH_CHOICES contains" "$HOME/a15-logs/kati-resume.log" 2>/dev/null; then
         warn "kırık ürün listesi: $apf → devre dışı bırakılıp tekrar denenecek"

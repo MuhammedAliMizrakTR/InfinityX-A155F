@@ -192,5 +192,10 @@ grep -q -- '--no-kati' "$ROOT/scripts/20-resume.sh" && ok "20-resume --no-kati" 
 grep -q 'prune-missing' "$ROOT/scripts/19-dedupe.py" && ok "19-dedupe --prune-missing" || bad "prune yok"
 grep -q 'prune-missing' "$ROOT/scripts/20-resume.sh" && ok "20-resume prune çağırıyor" || bad "20 prune yok"
 
+[ -f "$ROOT/scripts/23-products-guard.py" ] && ok "23-products-guard.py var" || bad "23 yok"
+python3 -c "import ast; ast.parse(open('$ROOT/scripts/23-products-guard.py').read())" 2>/dev/null \
+    && ok "23 sözdizimi" || bad "23 sözdizimi"
+grep -q '23-products-guard' "$ROOT/scripts/20-resume.sh" && ok "20-resume ürün denetimi çağırıyor" || bad "20 guard yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
