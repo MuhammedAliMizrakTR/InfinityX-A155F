@@ -53,7 +53,14 @@ human_sec() {
 
 # ── toplayıcılar ───────────────────────────────────────────────────────────
 log_age() { [ -s "$LOG" ] && echo $(( $(date +%s) - $(stat -c %Y "$LOG") )) || echo 0; }
-last_progress() { grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null | tail -1; }
+# yalnız GERÇEK derleme adımları: toplam adım >= 1000 (bootstrap 1/1, kati 4/40 hariç)
+last_progress() {
+    # son alan "8431/70214]" → payda >= 1000 ise gerçek derleme adımı
+    grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null \
+      | awk '{ d=$NF; sub(/\]/,"",d); split(d, p, "/"); if (p[2]+0 >= 1000) print }' \
+      | tail -1
+}
+kati_seen() { grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && echo 1 || echo 0; }
 pct_now()   { last_progress | grep -oE '[0-9]+%' | tr -d '%'; }
 step_now()  { last_progress | grep -oE '[0-9]+/[0-9]+' | tail -1; }
 out_bytes() { du -sb "$SRC/out" 2>/dev/null | cut -f1; }
@@ -67,10 +74,12 @@ stall_last(){ grep -oE 'memory stall [0-9.]+[a-z]*s/s' "$LOG" 2>/dev/null | tail
 oom_cnt()   { dmesg 2>/dev/null | awk '/Out of memory: Killed process/{n++} END{printf "%d", n+0}'; }
 
 cpu_sample() {  # 1 sn'lik örnek → toplam CPU %
-    local a b idle1 tot1 idle2 tot2
-    read -r _ _ _ _ _ _ _ _ idle1 tot1 _ < /proc/stat
+    # /proc/stat "cpu" satırı: user nice system idle iowait irq softirq steal guest guest_nice
+    # idle = 5. alan; toplam = user..steal (guest'ler zaten user/nice içinde sayılır)
+    local idle1 tot1 idle2 tot2
+    read -r idle1 tot1 < <(awk '/^cpu /{print $5, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
     sleep 1
-    read -r _ _ _ _ _ _ _ _ idle2 tot2 _ < /proc/stat
+    read -r idle2 tot2 < <(awk '/^cpu /{print $5, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
     local dt=$(( tot2 - tot1 )) di=$(( idle2 - idle1 ))
     [ "$dt" -le 0 ] && { echo 0; return; }
     echo $(( (dt - di) * 100 / dt ))
@@ -81,7 +90,10 @@ phase() {
     if [ -f "$LOGDIR/last-failure.txt" ] && [ "$LOGDIR/last-failure.txt" -nt "$LOG" ]; then echo "hata"; return; fi
     if pgrep -x soong_build >/dev/null 2>&1; then echo "analiz"; return; fi
     if grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && ! grep -qE '^ \[ *[0-9]+% ' "$LOG" 2>/dev/null; then :; fi
-    if [ -n "$(pct_now)" ]; then echo "derleme"; else echo "hazırlık"; fi
+    if [ -n "$(pct_now)" ]; then echo "derleme"; return; fi
+    if [ "$(kati_seen)" = "1" ]; then echo "kati"; return; fi
+    if grep -q 'Running globs' "$LOG" 2>/dev/null; then echo "analiz"; return; fi
+    echo "hazırlık"
 }
 
 # ── ETA ────────────────────────────────────────────────────────────────────
@@ -136,16 +148,30 @@ render() {
     local pc color
     case "$ph" in
         analiz)  pc="$YEL"; color="$MAG" ;;
+        kati)    pc="$YEL"; color="$YEL" ;;
         derleme) pc="$GRN"; color="$GRN" ;;
         bitti)   pc="$GRN"; color="$GRN" ;;
         hata)    pc="$RED"; color="$RED" ;;
         *)       pc="$DIM"; color="$DIM" ;;
     esac
-    printf '\n %sFAZ%s      %s%s%s\n' "$B" "$R" "$color" "${ph^^}" "$R"
+    local ph_label
+    case "$ph" in
+        analiz)  ph_label="ANALİZ (soong)" ;;
+        kati)    ph_label="KATI (modül kuralları)" ;;
+        derleme) ph_label="DERLEME (ninja)" ;;
+        bitti)   ph_label="BİTTİ" ;;
+        hata)    ph_label="HATA" ;;
+        *)       ph_label="HAZIRLIK" ;;
+    esac
+    printf '\n %sFAZ%s      %s%s%s\n' "$B" "$R" "$color" "$ph_label" "$R"
     if [ -n "$p" ]; then
         printf ' %sİLERLEME%s  [%s] %s%s%%%s  adım %s\n' "$B" "$R" "$(bar "$p" 30)" "$B" "$p" "$R" "$step"
     else
-        printf ' %sİLERLEME%s  %s(analiz/kati aşaması — sayısal yüzde yok)%s\n' "$B" "$R" "$DIM" "$R"
+        case "$ph" in
+            analiz) printf ' %sİLERLEME%s  %ssoong analizi: 70.214 hedefin grafiği kuruluyor (sayısal %% derleme fazında)%s\n' "$B" "$R" "$DIM" "$R" ;;
+            kati)   printf ' %sİLERLEME%s  %skati/make: modül kuralları (40 adım)%s\n' "$B" "$R" "$DIM" "$R" ;;
+            *)      printf ' %sİLERLEME%s  %s(hazırlık — henüz yüzde yok)%s\n' "$B" "$R" "$DIM" "$R" ;;
+        esac
     fi
     printf ' %sSÜRE%s      script %s · log %ss önce yazıldı · ETA %s%s%s\n' \
         "$B" "$R" "${el8:-yok}" "$age" "$B" "$eta_txt" "$R"
