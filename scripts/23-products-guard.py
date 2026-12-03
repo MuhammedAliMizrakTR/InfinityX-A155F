@@ -53,7 +53,7 @@ def includes_of(path):
             ls = line.strip()
             if ls.startswith("#"):
                 continue
-            m = re.match(r"^[-s]*include\s+(\S+)", ls)
+            m = re.match(r"^(?:-)?include\s+(\S+)", ls)
             if not m:
                 continue
             t = m.group(1)
