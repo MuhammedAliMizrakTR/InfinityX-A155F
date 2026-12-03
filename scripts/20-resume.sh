@@ -282,6 +282,7 @@ fi
 # ── 3) combined ninja (soong_ui şablonu) ───────────────────────────────────
 say "combined ninja yazılıyor"
 COMBINED="$OUT/combined$SUFFIX.ninja"
+STUBS="$OUT/phony-stubs$SUFFIX.ninja"
 [ -f "$COMBINED" ] && cp -a "$COMBINED" "$COMBINED.bak"
 {
     echo "builddir = $OUT"
@@ -306,7 +307,6 @@ if [ -f "$OUT/env$SUFFIX.sh" ]; then
     ok "ortam: $OUT/env$SUFFIX.sh yüklendi"
 fi
 LOG="$HOME/a15-logs/build.log"
-STUBS="$OUT/phony-stubs$SUFFIX.ninja"
 t0=$SECONDS
 rc=0
 for attempt in 1 2 3 4 5 6 7 8; do
