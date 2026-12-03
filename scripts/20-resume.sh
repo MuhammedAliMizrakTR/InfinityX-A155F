@@ -79,6 +79,15 @@ else
     printf '%s  (kuru çalıştırma: ön koşullar atlandı)%s\n' "$D" "$R"
 fi
 
+# ── 0) kopya çakışmalarını temizle (idempotent, ~2 sn) ─────────────────────
+DEDUPE="$(cd "$(dirname "$0")" && pwd)/19-dedupe.py"
+if [ -f "$DEDUPE" ] && [ -f "$OUT/soong/installs-$PRODUCT.mk" ]; then
+    say "kopya çakışması taraması (PRODUCT_COPY_FILES ↔ soong)"
+    python3 "$DEDUPE" --src "$SRC" --product "$PRODUCT" 2>&1 | sed 's/^/   /'
+else
+    warn "dedupe atlandı (19-dedupe.py veya installs-*.mk yok)"
+fi
+
 # ── TARGET_RELEASE: önceki BAŞARILI derlemenin izinden ─────────────────────
 # release_config.mk, adı "$OUT/soong/release-config/release_config-<ürün>-<release>.vars"
 # olan dosyayı üretir. Kabuktaki değere GÜVENMİYORUZ (sahada "cp2a" sızıyordu).

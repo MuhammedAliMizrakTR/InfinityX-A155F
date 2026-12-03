@@ -2,25 +2,27 @@
 """19-dedupe.py — PRODUCT_COPY_FILES ↔ soong install çakışmalarını bul ve temizle.
 
 Kati hatası:
-  error: overriding commands for target `out/target/product/a15/system/etc/audio_effects.xml',
+  error: overriding commands for target `out/target/product/a15/system/etc/x.xml',
   previously defined at out/soong/installs-infinity_a15.mk:233601
 
-Sebep: aynı hedefe hem soong modülü (prebuilt_etc / copy) hem bizim
-PRODUCT_COPY_FILES satırımız kuruluyor. Kati "overriding commands" ile durur.
+Sebep: aynı çıktı hedefine hem soong modülü hem bir PRODUCT_COPY_FILES satırı
+kuruyor. Kati "overriding commands" ile durur.
 
-Bu script:
-  1) out/soong/installs-*.mk içindeki TÜM hedef yollarını çıkarır
-  2) vendor/samsung/a15/*.mk içindeki PRODUCT_COPY_FILES hedefleriyle karşılaştırır
-  3) çakışan satırları (varsayılan) siler — çünkü soong zaten kuruyor
-  4) yedek bırakır (*.mk.bak-dedupe), --dry-run ile sadece raporlar
+Modlar
+------
+1) Ağaç taraması (varsayılan):
+     python3 19-dedupe.py --src ~/infinity-x
+   device/ ve vendor/samsung altındaki .mk dosyalarını tarar, soong'un kurduğu
+   hedeflerle çakışan satırları siler (.bak-dedupe yedeği).
 
-Kullanım:
-  python3 scripts/19-dedupe.py                 # otomatik bul (SRC=$HOME/infinity-x)
-  python3 scripts/19-dedupe.py --dry-run       # sadece göster
-  python3 scripts/19-dedupe.py --src ~/infinity-x --mk vendor/samsung/a15/a15-vendor.mk
-  python3 scripts/19-dedupe.py --list          # çakışma yoksa da hedef sayısını yaz
+2) Log tabanlı (kati'nin söylediğini birebir düzeltir):
+     python3 19-dedupe.py --src ~/infinity-x --from-log ~/a15-logs/kati-resume.log
+   Log'daki "overriding commands for target `X'" satırlarını okur, X'i hangi
+   .mk satırının ürettiğini AĞAÇ GENELİNDE bulur ve o satırı siler.
+
+Seçenekler: --dry-run (yazma), --roots device,vendor/samsung, --from-log FILE
 """
-import argparse, glob, os, re, shutil, sys
+import argparse, glob, os, re, shutil, subprocess, sys
 
 OUT_TOKENS = {
     "TARGET_COPY_OUT_SYSTEM": "system",
@@ -35,30 +37,42 @@ OUT_TOKENS = {
     "TARGET_COPY_OUT_DATA": "data",
     "TARGET_COPY_OUT_ROOT": "root",
     "TARGET_COPY_OUT_RECOVERY": "recovery",
+    # klasik (eski) isimler
+    "TARGET_OUT": "system",
+    "TARGET_OUT_VENDOR": "vendor",
+    "TARGET_OUT_SYSTEM_EXT": "system_ext",
+    "TARGET_OUT_PRODUCT": "product",
+    "TARGET_OUT_ODM": "odm",
+    "TARGET_OUT_DATA": "data",
+    "TARGET_OUT_SYSTEM_DLKM": "system_dlkm",
+    "TARGET_OUT_VENDOR_DLKM": "vendor_dlkm",
+    "TARGET_OUT_ODM_DLKM": "odm_dlkm",
 }
 
-def norm_copy_dest(dest: str) -> str:
+
+def norm_dest(dest: str) -> str:
     d = dest.strip()
-    for token, part in OUT_TOKENS.items():
+    for token, part in sorted(OUT_TOKENS.items(), key=lambda kv: -len(kv[0])):
         d = d.replace("$(%s)" % token, part).replace("${%s}" % token, part)
-    d = d.lstrip("/")
+    d = d.strip().lstrip("/").lstrip("./")
+    d = re.sub(r"/{2,}", "/", d)
     return d
 
-def device_suffix(path: str, product: str):
-    """.../out/target/product/<dev>/system/etc/x.xml → system/etc/x.xml"""
-    m = re.search(r"(?:out/target/product|TARGET_PRODUCT_OUT)/%s/(.+)$" % re.escape(product), path)
+
+def suffix_of(path: str, product: str):
+    """out/target/product/<dev>/system/etc/x → system/etc/x"""
+    m = re.search(r"(?:out/target/product|\$\(PRODUCT_OUT\))/%s/(.+?)$" % re.escape(product), path)
     if m:
-        return m.group(1).rstrip(":")
-    m = re.search(r"\$\(PRODUCT_OUT\)/(.+)$", path)
+        return m.group(1).rstrip(":").strip("`'\"")
+    m = re.search(r"\$\(PRODUCT_OUT\)/(.+?)$", path)
     if m:
-        return m.group(1).rstrip(":")
+        return m.group(1).rstrip(":").strip("`'\"")
     return None
 
+
 def soong_targets(src: str, product: str):
-    """installs-*.mk dosyalarındaki hedef yolları → {suffix: 'dosya:satır'}"""
     found = {}
     files = glob.glob(os.path.join(src, "out/soong/**/installs-*.mk"), recursive=True)
-    files += glob.glob(os.path.join(src, "out/soong/installs-*.mk"))
     for f in sorted(set(files)):
         try:
             with open(f, errors="replace") as fh:
@@ -68,85 +82,133 @@ def soong_targets(src: str, product: str):
                     target = line.split(":", 1)[0].strip()
                     if not target or "/" not in target:
                         continue
-                    suf = device_suffix(target, product)
+                    suf = suffix_of(target, product)
                     if suf:
                         found.setdefault(suf, "%s:%d" % (os.path.relpath(f, src), i))
         except OSError:
             pass
     return found
 
+
+def copy_pairs(line: str):
+    """bir .mk satırındaki (kaynak, hedef) çifti — yoksa None"""
+    s = line.strip()
+    if not s or s.startswith("#") or "PRODUCT_COPY_FILES" in s:
+        return None
+    s = s.rstrip("\\").strip()
+    if s.count(":") != 1:
+        return None
+    src_, dst = s.split(":", 1)
+    dst = dst.strip()
+    if not dst:
+        return None
+    # hedef bir yol mu? ($(TARGET_...) veya letters/ ile başlıyorsa)
+    if not (dst.startswith("$(") or re.match(r"^[a-z_][\w.-]*/", dst)):
+        return None
+    return src_.strip(), dst
+
+
+def scan_file(path, targets, dry, rel):
+    with open(path, errors="replace") as fh:
+        lines = fh.readlines()
+    keep, hits = [], []
+    for i, line in enumerate(lines, 1):
+        pr = copy_pairs(line)
+        if pr:
+            dst = norm_dest(pr[1])
+            if dst in targets:
+                hits.append((rel, i, pr[0], dst, targets[dst]))
+                continue
+        keep.append(line)
+    if not hits:
+        return 0
+    for rel_, ln, srcf, dst, where in hits:
+        print("   - %s:%d  %s → %s   (soong: %s)" % (rel_, ln, srcf, dst, where))
+    if dry:
+        print("   (dry-run)")
+        return 0
+    shutil.copy2(path, path + ".bak-dedupe")
+    with open(path, "w") as fh:
+        fh.writelines(keep)
+    print("   ✓ %s: %d satır silindi (yedek: .bak-dedupe)" % (rel, len(hits)))
+    return len(hits)
+
+
+def find_defining_files(src, roots, needle):
+    """needle geçen .mk dosyalarını grep ile kısa listele"""
+    try:
+        out = subprocess.run(["grep", "-rl", "--include=*.mk", "-F", needle,
+                              *[os.path.join(src, r) for r in roots]],
+                             capture_output=True, text=True, timeout=120)
+        return [l for l in out.stdout.splitlines() if l.strip()]
+    except Exception:
+        return []
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=os.path.expanduser("~/infinity-x"))
     ap.add_argument("--product", default="a15")
-    ap.add_argument("--mk", action="append", default=None,
-                    help="taranacak .mk (varsayılan: vendor/samsung/a15/*.mk)")
+    ap.add_argument("--roots", default="device,vendor/samsung")
+    ap.add_argument("--from-log", dest="from_log", default=None)
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
 
     src = os.path.abspath(os.path.expanduser(a.src))
+    roots = [r for r in a.roots.split(",") if r]
     if not os.path.isdir(os.path.join(src, "out")):
         sys.exit("✗ %s/out yok — kaynak ağacı yanlış mı?" % src)
 
     targets = soong_targets(src, a.product)
     if not targets:
-        sys.exit("✗ installs-*.mk bulunamadı (soong analizi bitmemiş olabilir) — "
-                 "önce soong'un üretmesi gerekir: m nothing veya başarısız derleme sonrası çalışır")
+        sys.exit("✗ installs-*.mk bulunamadı (soong henüz üretmedi)")
     print("· soong hedefi: %d yolu (installs-*.mk)" % len(targets))
 
-    mks = a.mk or [os.path.join("vendor/samsung/a15", x)
-                   for x in ("a15-vendor.mk", "apks.mk", "Android.mk")]
-    total_removed = 0
-    for rel in mks:
-        path = rel if os.path.isabs(rel) else os.path.join(src, rel)
-        if not os.path.exists(path):
-            print("· atlandı (yok): %s" % rel); continue
-        with open(path, errors="replace") as fh:
-            lines = fh.readlines()
+    # ── mod 2: log'dan hedefler ──
+    if a.from_log:
+        logp = os.path.expanduser(a.from_log)
+        if not os.path.exists(logp):
+            sys.exit("✗ log yok: %s" % logp)
+        with open(logp, errors="replace") as fh:
+            log = fh.read()
+        tgts = re.findall(r"overriding commands for target [`'\"]([^`'\"]+)[`'\"]", log)
+        suf = [s for s in (suffix_of(t, a.product) for t in tgts) if s]
+        suf = list(dict.fromkeys(suf))
+        if not suf:
+            sys.exit("✓ log'da çakışma yok (overriding commands bulunamadı)")
+        print("· log'daki çakışan hedef: %d" % len(suf))
+        removed = 0
+        for s in suf:
+            print("\n▸ %s" % s)
+            base = os.path.basename(s)
+            cand_files = find_defining_files(src, roots, base)
+            hit = False
+            for f in cand_files:
+                scoped = {s: targets.get(s, "log")}
+                removed += scan_file(f, scoped, a.dry_run, os.path.relpath(f, src))
+                hit = True
+            if not hit:
+                print("   ! %s geçen .mk bulunamadı (kökler: %s) — --roots ile genişlet"
+                      % (base, ",".join(roots)))
+        print("\n✓ toplam %d satır silindi" % removed if removed else "\n(dry-run) yazılmadı")
+        return 0
 
-        removed, keep, details = 0, [], []
-        for line in lines:
-            m = re.search(r"(\S+):(?:\$\(TARGET_COPY_OUT_[A-Z_]+\)|\S)*?/([^\s\\]+)\s*\\?\s*$", line)
-            # daha güvenilir: satırdaki "kaynak:hedef" çiftini bul
-            if "PRODUCT_COPY_FILES" in line or line.lstrip().startswith("#"):
-                keep.append(line); continue
-            pair = None
-            if ":" in line and not line.strip().startswith(":"):
-                pair = line.strip().rstrip("\\").strip()
-            if pair and ":" in pair:
-                dest = pair.rsplit(":", 1)[1].strip()
-                d = norm_copy_dest(dest)
-                # hedef "system/etc/x.xml" gibi mi?
-                cand = d
-                hit = targets.get(cand) or targets.get(cand.lstrip("./"))
-                if hit:
-                    removed += 1
-                    details.append((pair.split(":", 1)[0], d, hit))
-                    continue
-            keep.append(line)
-
-        if removed == 0:
-            print("✓ temiz: %s (çakışma yok)" % rel); continue
-
-        print("\n%s: %d çakışan satır" % (rel, removed))
-        for srcf, d, hit in details:
-            print("   - %s → %s   (soong: %s)" % (srcf, d, hit))
-        if a.dry_run:
-            print("   (dry-run: yazılmadı)"); continue
-
-        shutil.copy2(path, path + ".bak-dedupe")
-        with open(path, "w") as fh:
-            fh.writelines(keep)
-        print("   ✓ silindi (yedek: %s.bak-dedupe)" % rel)
-        total_removed += removed
-
-    if total_removed:
-        print("\n✓ toplam %d satır silindi → kati çakışması giderildi" % total_removed)
+    # ── mod 1: ağaç taraması ──
+    files = []
+    for r in roots:
+        files += glob.glob(os.path.join(src, r, "**", "*.mk"), recursive=True)
+    files = sorted(set(f for f in files if "/out/" not in f))
+    print("· taranan .mk: %d (kökler: %s)" % (len(files), ",".join(roots)))
+    total = 0
+    for f in files:
+        total += scan_file(f, targets, a.dry_run, os.path.relpath(f, src))
+    if total:
+        print("\n✓ toplam %d çakışan satır silindi" % total)
         print("  geri almak için: mv <dosya>.bak-dedupe <dosya>")
-    elif a.dry_run:
-        print("\n(dry-run) değişiklik yazılmadı")
+    else:
+        print("✓ çakışma yok")
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
