@@ -73,6 +73,11 @@ def main():
     ap.add_argument("--roots", default="device,vendor")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--restore", action="store_true")
+    ap.add_argument("--aggressive", action="store_true",
+                    help="bizim cihaz dışındaki TÜM AndroidProducts.mk'yi devre dışı bırak")
+    ap.add_argument("--keep", default="device/samsung/a15",
+                    help="--aggressive modunda korunacak dizin (varsayılan: device/samsung/a15)")
+    ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
 
     src = os.path.abspath(os.path.expanduser(a.src))
@@ -92,6 +97,28 @@ def main():
     for r in a.roots.split(","):
         files += glob.glob(os.path.join(src, r, "**", "AndroidProducts.mk"), recursive=True)
     files = sorted(set(f for f in files if "/out/" not in f))
+
+    if a.verbose or a.aggressive:
+        print("· bulunan AndroidProducts.mk: %d" % len(files))
+        for f in files:
+            print("   %s" % os.path.relpath(f, src))
+
+    # ── agresif mod: bizim cihaz dışındakileri kapat ──────────────────────
+    if a.aggressive:
+        keep = os.path.normpath(os.path.join(src, a.keep))
+        n = 0
+        for f in files:
+            if os.path.normpath(f).startswith(keep):
+                print("· korundu: %s" % os.path.relpath(f, src))
+                continue
+            rel = os.path.relpath(f, src)
+            if a.dry_run:
+                print("✗ (dry-run) kapatılacak: %s" % rel); continue
+            os.rename(f, f + ".disabled-a15")
+            print("✓ kapatıldı: %s.disabled-a15" % rel)
+            n += 1
+        print("\n%d dosya kapatıldı (geri: --restore)" % n if not a.dry_run else "\n(dry-run)")
+        return 0
 
     # 1) tanımsız ürün içerenler
     broken = {}

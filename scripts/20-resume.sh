@@ -268,17 +268,18 @@ kati_run() {
 }
 t0=$SECONDS
 krc=1
-for attempt in 1 2 3 4; do
+AGGR=0
+for attempt in 1 2 3 4 5; do
     kati_run
     krc=$?
     [ "$krc" -eq 0 ] && break
-    apf="$(grep -oE "^[[:space:]]*[^:[:space:]]+AndroidProducts\.mk" "$HOME/a15-logs/kati-resume.log" 2>/dev/null \
-           | tail -1 | tr -d '[:space:]')"
-    if [ -n "$apf" ] && [ -f "$apf" ] \
-       && grep -q "COMMON_LUNCH_CHOICES contains" "$HOME/a15-logs/kati-resume.log" 2>/dev/null; then
-        warn "kırık ürün listesi: $apf → devre dışı bırakılıp tekrar denenecek"
-        mv "$apf" "$apf.disabled-a15" && ok "taşındı: $apf.disabled-a15 (geri almak: mv)"
-        continue
+    if grep -q "AndroidProducts\.mk" "$HOME/a15-logs/kati-resume.log" 2>/dev/null; then
+        if [ "${AGGR:-0}" = "0" ] && [ -f "${GUARD:-/nonexistent}" ]; then
+            warn "ürün listesi sorunları sürüyor → agresif mod: a15 dışı TÜM AndroidProducts.mk kapatılır"
+            python3 "$GUARD" --src "$SRC" --aggressive 2>&1 | sed 's/^/   /'
+            AGGR=1
+            continue
+        fi
     fi
     break
 done
