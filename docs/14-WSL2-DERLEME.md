@@ -295,3 +295,40 @@ Sonuç: `GOGC` ve `GOMEMLIMIT` **soong_build sürecine geçmez**.
 **Tek gerçek kaldıraçlar:** fiziksel RAM, takas boyutu, ve `Android.bp`/`*.mk`
 dosyalarını **değiştirmemek** (analiz cache'i korunur). `tune_go()` bu yüzden
 artık yalnız soong_ui/ninja için ipucu basar; soong_build için etkisizdir.
+
+## Kati: "overriding commands for target ..." (2026-12-03)
+
+Belirti (soong analizi bittikten sonra, kati aşamasında):
+
+```
+FAILED: build/make/core/Makefile:139: error: overriding commands for target
+`out/target/product/a15/system/etc/audio_effects.xml',
+previously defined at out/soong/installs-infinity_a15.mk:233601
+```
+
+Sebep: aynı çıktı yoluna **iki** kaynak kuruyor — soong modülü (`prebuilt_etc` vb.)
+**ve** bizim `vendor/samsung/a15/a15-vendor.mk` içindeki `PRODUCT_COPY_FILES`
+satırımız. Kati aynı hedefe iki kez komut yazıldığını görüp durur.
+
+Çözüm (otomatik, hepsini birden bulur):
+
+```bash
+python3 ~/a15-kit2/scripts/19-dedupe.py --src ~/infinity-x --dry-run   # rapor
+python3 ~/a15-kit2/scripts/19-dedupe.py --src ~/infinity-x             # uygula
+```
+
+- `out/soong/installs-*.mk` içindeki **tüm** hedef yolları çıkarılır
+- `vendor/samsung/a15/*.mk` içindeki kopya hedefleriyle karşılaştırılır
+- çakışan satırlar silinir (`.bak-dedupe` yedeği kalır) → soong'un kurulumu geçerli
+- `08-wsl-build.sh --build` artık bunu **her derlemeden önce** kendisi çalıştırır
+  (`maybe_sync` sonrası, `prebuilts` öncesi), ayrıca `--dedupe` ile tek başına
+
+Elle tek satır (kit güncel değilse):
+
+```bash
+sed -i '\#proprietary/etc/audio_effects.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/audio_effects.xml#d' \
+  ~/infinity-x/vendor/samsung/a15/a15-vendor.mk
+```
+
+Not: soong analizi (~54 dk) bu hatada **kaybolmaz**; `out/soong/build.*.ninja` yerinde
+kaldığı için tekrar `m bacon` kati'ye dakikalar içinde döner.

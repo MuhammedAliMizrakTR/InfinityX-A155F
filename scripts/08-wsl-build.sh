@@ -11,6 +11,7 @@
 #   bash scripts/08-wsl-build.sh --package     # super.img + AP tar
 #   bash scripts/08-wsl-build.sh --doctor      # 5 sn'lik teşhis (hiçbir şey kurmaz)
 #   bash scripts/08-wsl-build.sh --soong       # yalnız soong bootstrap (bellek sınavı)
+#   bash scripts/08-wsl-build.sh --dedupe      # PRODUCT_COPY_FILES ↔ soong çakışması temizle
 #
 # Her aşama kaldığı yerden devam eder; tekrar çalıştırmak güvenlidir.
 # Ortam değişkenleri: SRC (kaynak ağacı), WORK, OUT, KIT, JOBS, WITH_GAPPS, KERNEL_VARIANT
@@ -44,7 +45,7 @@ STAGES=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) STAGES=(sync unpack blobs build package); shift ;;
-        --sync|--unpack|--blobs|--build|--package|--doctor|--soong) STAGES+=("${1#--}"); shift ;;
+        --sync|--unpack|--blobs|--build|--package|--doctor|--soong|--dedupe) STAGES+=("${1#--}"); shift ;;
         --jobs) JOBS="$2"; shift 2 ;;
         --gapps) WITH_GAPPS="$2"; shift 2 ;;
         --kernel-variant) KERNEL_VARIANT="$2"; shift 2 ;;
@@ -535,6 +536,20 @@ blobs_stage() {
     return 0
 }
 
+# Kati: "overriding commands for target out/target/product/a15/..." → aynı hedefe
+# hem soong modülü hem PRODUCT_COPY_FILES kuruyor. Kaynağı bizim vendor .mk'si
+# olduğunda satırı sileriz (soong zaten kuruyor). 2026-12-03: audio_effects.xml.
+dedupe_stage() {
+    local py="$KIT/scripts/19-dedupe.py"
+    [ -f "$py" ] || { warn "19-dedupe.py yok (kit eski) → atlandı"; return 0; }
+    if ! ls "$SRC"/out/soong/installs-*.mk >/dev/null 2>&1; then
+        warn "installs-*.mk yok (soong henüz üretmedi) → çakışma taraması atlandı"
+        return 0
+    fi
+    say "kopya hedef çakışması taraması (PRODUCT_COPY_FILES ↔ soong)"
+    python3 "$py" --src "$SRC" --product a15 2>&1 | sed 's/^/   /'
+}
+
 build_stage() {
     say "m bacon (WITH_GAPPS=$WITH_GAPPS, -j$JOBS)"
     [ -d "$SRC/build" ] || die "kaynak yok: $SRC (önce --sync)"
@@ -545,6 +560,7 @@ build_stage() {
     ensure_webview_apk
     ensure_exfat_progs
     [ -d "$SRC/vendor/samsung/a15/proprietary" ] || die "blob'lar yok (önce --blobs)"
+    dedupe_stage        # kati "overriding commands" hatasını önler (idempotent)
     prebuilts_stage
     [ -f "$SRC/device/samsung/a15/prebuilts/boot.img" ] \
         || die "prebuilts/boot.img yok → m bacon boot üretemez (kernel tar'ı $IN_DIR içinde mi?)"
@@ -668,6 +684,7 @@ for st in "${STAGES[@]}"; do
         unpack)  unpack_stage ;;
         blobs)   blobs_stage ;;
         build)   build_stage ;;
+        dedupe)  dedupe_stage ;;
         package) package_stage ;;
         doctor)  doctor_stage ;;
         soong)   soong_stage ;;

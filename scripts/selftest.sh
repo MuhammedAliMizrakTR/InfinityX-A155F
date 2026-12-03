@@ -173,5 +173,10 @@ fi
 rm -rf "$DW"
 
 echo
+[ -f "$ROOT/scripts/19-dedupe.py" ] && ok "19-dedupe.py var" || bad "19-dedupe.py yok"
+python3 -c "import ast; ast.parse(open('$ROOT/scripts/19-dedupe.py').read())" 2>/dev/null \
+    && ok "19-dedupe.py sözdizimi" || bad "19-dedupe.py sözdizimi"
+grep -q 'dedupe_stage' "$ROOT/scripts/08-wsl-build.sh" && ok "08 --build dedupe çağırıyor" || bad "08 dedupe yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
