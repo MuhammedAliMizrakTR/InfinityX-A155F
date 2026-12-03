@@ -208,5 +208,9 @@ grep -q 'manifest projeleri' "$ROOT/scripts/24-repo-fix.sh" && ok "24-repo-fix m
 grep -q 'include' "$ROOT/scripts/24-repo-fix.sh" && ok "24-repo-fix include çözüyor" || bad "include yok"
 grep -q 'güncel değil' "$ROOT/scripts/20-resume.sh" && ok "20-resume bayat kit uyarısı" || bad "bayat kit uyarısı yok"
 
+[ -x "$ROOT/scripts/25-repo-shim.sh" ] && ok "25-repo-shim var" || bad "25-repo-shim yok"
+[ -f "$ROOT/scripts/a15_manifest_fallback.py" ] && ok "manifest fallback var" || bad "fallback yok"
+grep -q '.a15-bin' "$ROOT/scripts/20-resume.sh" && ok "20-resume şimi PATH'e ekliyor" || bad "şim PATH'e eklenmiyor"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

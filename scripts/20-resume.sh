@@ -40,6 +40,7 @@ REL_OVERRIDE=""
 NO_KATI=0
 NO_SYNC=0
 NO_REPO_FIX=0
+NO_SHIM=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -50,6 +51,7 @@ while [ $# -gt 0 ]; do
         --no-kati) NO_KATI=1 ;;
         --no-sync) NO_SYNC=1 ;;
         --no-repo-fix) NO_REPO_FIX=1 ;;
+        --no-shim) NO_SHIM=1 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -116,7 +118,14 @@ if [ "$MODE" != "dry" ] && [ "${NO_REPO_FIX:-0}" != "1" ] && [ -d "$SRC/.repo" ]
     elif bash "$KIT_REPO/scripts/24-repo-fix.sh" --src "$SRC" 2>&1 | sed 's/^/   /'; then
         :
     else
-        warn "repo manifest onarılamadı → devam ediliyor (ninja'da tekrar düşebilir)"
+        warn "repo manifest onarılamadı → şim devreye girecek"
+    fi
+
+    # Kalıcı koruma: derleme PATH'inin başına repo şimi (gerçek repo düşerse
+    # 'manifest' için yedek manifest üretip 0 döner).
+    if [ "${NO_SHIM:-0}" != "1" ]; then
+        bash "$KIT_REPO/scripts/25-repo-shim.sh" --src "$SRC" 2>&1 | sed 's/^/   /' || \
+            warn "repo şimi kurulamadı → repo manifest hatası derlemeyi düşürebilir"
     fi
 fi
 
@@ -201,6 +210,8 @@ BDT="$PWD/$OUT/build_date.txt"
 # ── TEMİZ ORTAM (env -i) ───────────────────────────────────────────────────
 # Kabuktaki TARGET_RELEASE/OUT/OUT_DIR gibi artıklar kati'yi bozuyor.
 SYS_PATH="$PWD/prebuilts/build-tools/path/$HOST_TAG:$PWD/prebuilts/build-tools/$HOST_TAG/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# repo şimi (derleme adımlarının 'repo manifest' çağrısı asla düşmesin)
+[ -x "$SRC/.a15-bin/repo" ] && SYS_PATH="$SRC/.a15-bin:$SYS_PATH"
 ENVV=(
   "PATH=$SYS_PATH"
   "HOME=$HOME"
