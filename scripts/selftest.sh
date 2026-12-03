@@ -178,5 +178,10 @@ python3 -c "import ast; ast.parse(open('$ROOT/scripts/19-dedupe.py').read())" 2>
     && ok "19-dedupe.py sözdizimi" || bad "19-dedupe.py sözdizimi"
 grep -q 'dedupe_stage' "$ROOT/scripts/08-wsl-build.sh" && ok "08 --build dedupe çağırıyor" || bad "08 dedupe yok"
 
+[ -f "$ROOT/scripts/20-resume.sh" ] && ok "20-resume.sh var" || bad "20-resume.sh yok"
+bash -n "$ROOT/scripts/20-resume.sh" 2>/dev/null && ok "20-resume.sh sözdizimi" || bad "20-resume.sh sözdizimi"
+grep -q 'combinedBuildNinjaTemplate\|highmem_pool' "$ROOT/scripts/20-resume.sh" && ok "20-resume: combined ninja şablonu" || bad "20-resume combined yok"
+grep -q 'werror_overriding_commands' "$ROOT/scripts/20-resume.sh" && ok "20-resume: kati argüman seti" || bad "20-resume kati args yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

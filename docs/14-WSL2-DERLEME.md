@@ -332,3 +332,39 @@ sed -i '\#proprietary/etc/audio_effects.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/audio_
 
 Not: soong analizi (~54 dk) bu hatada **kaybolmaz**; `out/soong/build.*.ninja` yerinde
 kaldığı için tekrar `m bacon` kati'ye dakikalar içinde döner.
+
+## Soong analizini atlayarak devam etme (2026-12-03)
+
+`m bacon` her çağrıda soong_build'i **baştan** çalıştırır (~50-60 dk). Ama Make
+katmanındaki bir düzeltme (`PRODUCT_COPY_FILES` satırı, `device.mk`, `BoardConfig`)
+soong'un ürettiği `out/soong/build.<product>.ninja` dosyasını **değiştirmez**.
+Bu durumda soong_ui'nin yaptığı işi elle yapabiliriz:
+
+```bash
+bash ~/a15-kit2/scripts/20-resume.sh --check     # sadece Make grafiği (~2-4 dk)
+bash ~/a15-kit2/scripts/20-resume.sh --resume    # kati + ninja, soong YOK → derleme
+bash ~/a15-kit2/scripts/20-resume.sh --dry-run   # komutları göster
+```
+
+Yaptığı iş (argümanlar LineageOS 22.2 kaynağından birebir alındı —
+`build/soong/ui/build/kati.go`, `build.go`, `ninja.go`):
+
+1. `ckati --ninja ... -f build/make/core/main.mk` → `out/build-<product>.ninja`
+   (`--check` modunda `--ninja_suffix=-<product>-katicheck`: gerçek dosya bozulmaz)
+2. `ckati ... -f build/make/packaging/main.mk` → `out/build-<product>-package.ninja`
+3. `out/combined-<product>.ninja` (soong_ui şablonu: `builddir`, `highmem_pool`,
+   `subninja` ×3)
+4. `ninja -j4 -f out/combined-<product>.ninja -w missingoutfile=err bacon`
+   + ortam `out/env-<product>.sh` dosyasından yüklenir
+
+Ne zaman kullanılır:
+
+| Durum | Yol |
+|---|---|
+| Yalnız Make/kopya hatası düzeltildi | `--resume` (≈50 dk kazanç) |
+| Android.bp / kaynak kodu değişti | normal `m bacon` (soong şart) |
+| Kati hatasını hızlı doğrulamak | `--check` (≈3 dk, her denemede) |
+
+Sınırlar: bu yol deneysel. Başarısız olursa hiçbir şey bozulmaz (ninja durumu
+korunur), normal yola dönülür: `08-wsl-build.sh --build`. `--resume` sonrası
+`--package` aşaması normal şekilde çalışır.
