@@ -505,7 +505,7 @@ dedupe_stage() {
         return 0
     fi
     say "kopya hedef çakışması taraması (PRODUCT_COPY_FILES ↔ soong)"
-    python3 "$py" --src "$SRC" --product a15 2>&1 | sed 's/^/   /'
+    python3 "$py" --src "$SRC" --product a15 --prune-missing 2>&1 | sed 's/^/   /'
 }
 
 build_stage() {

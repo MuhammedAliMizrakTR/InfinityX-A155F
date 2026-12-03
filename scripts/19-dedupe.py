@@ -128,12 +128,25 @@ def copy_pairs(line: str):
     return src_.strip(), dst
 
 
-def scan_file(path, targets, dry, rel):
+SKIP_SRC_PREFIX = ("$(", "out/", "/")   # üretilen/yönlendirilmiş kaynaklar
+
+
+def src_missing(src_root: str, srcp: str) -> bool:
+    """kopyalanacak kaynak dosya ağaçta yok mu? (yalnız literal yollar)"""
+    if srcp.startswith(SKIP_SRC_PREFIX) or "$(" in srcp:
+        return False
+    return not os.path.exists(os.path.join(src_root, srcp))
+
+
+def scan_file(path, targets, dry, rel, src_root=None, prune=False):
     with open(path, errors="replace") as fh:
         lines = fh.readlines()
     keep, hits = [], []
     for i, line in enumerate(lines, 1):
         pr = copy_pairs(line)
+        if pr and prune and src_root and src_missing(src_root, pr[0]):
+            hits.append((rel, i, pr[0], "(kaynak yok)", "silindi"))
+            continue
         if pr:
             for dst in norm_variants(pr[1]):
                 if dst in targets:
@@ -175,6 +188,8 @@ def main():
     ap.add_argument("--roots", default="device,vendor/samsung")
     ap.add_argument("--from-log", dest="from_log", default=None)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--prune-missing", action="store_true",
+                    help="kaynak dosyası ağaçta olmayan PRODUCT_COPY_FILES satırlarını sil")
     a = ap.parse_args()
 
     src = os.path.abspath(os.path.expanduser(a.src))
@@ -229,7 +244,8 @@ def main():
     print("· taranan .mk: %d (kökler: %s)" % (len(files), ",".join(roots)))
     total = 0
     for f in files:
-        total += scan_file(f, targets, a.dry_run, os.path.relpath(f, src))
+        total += scan_file(f, targets, a.dry_run, os.path.relpath(f, src),
+                           src_root=src, prune=a.prune_missing)
     if total:
         print("\n✓ toplam %d çakışan satır silindi" % total)
         print("  geri almak için: mv <dosya>.bak-dedupe <dosya>")

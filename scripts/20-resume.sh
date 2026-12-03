@@ -85,7 +85,7 @@ fi
 DEDUPE="$(cd "$(dirname "$0")" && pwd)/19-dedupe.py"
 if [ -f "$DEDUPE" ] && [ -f "$OUT/soong/installs-$PRODUCT.mk" ]; then
     say "kopya çakışması taraması (PRODUCT_COPY_FILES ↔ soong)"
-    python3 "$DEDUPE" --src "$SRC" --product "$DEVICE" 2>&1 | sed 's/^/   /'
+    python3 "$DEDUPE" --src "$SRC" --product "$DEVICE" --prune-missing 2>&1 | sed 's/^/   /'
 else
     warn "dedupe atlandı (19-dedupe.py veya installs-*.mk yok)"
 fi
