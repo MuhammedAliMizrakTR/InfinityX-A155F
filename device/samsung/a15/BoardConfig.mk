@@ -184,6 +184,14 @@ ifeq ($(wildcard external/exfatprogs/Android.bp),)
     BUILD_BROKEN_MISSING_REQUIRED_MODULES := true
 endif
 
+# Blob'lar (2874 dosya, .so dahil) PRODUCT_COPY_FILES ile yerleştiriliyor.
+# AOSP'nin "check-non-elf-file" denetimi ELF prebuilt'leri kopyalamayı yasaklar
+# (cc_prebuilt_library_shared kullanın der). Stok blob dağıtımı bu yolu
+# gerektirdiği için denetim kapatılır; aksi halde ilk .so'da derleme durur:
+#   found ELF prebuilt in PRODUCT_COPY_FILES, use cc_prebuilt_binary /
+#   cc_prebuilt_library_shared instead.
+BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
+
 # ---------------------------------------------------------------------------
 # Proprietary
 # ---------------------------------------------------------------------------

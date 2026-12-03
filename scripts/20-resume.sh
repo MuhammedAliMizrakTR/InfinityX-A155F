@@ -340,12 +340,16 @@ fi
 LOG="$HOME/a15-logs/build.log"
 t0=$SECONDS
 rc=0
+NLOG="$(mktemp)"
 for attempt in 1 2 3 4 5 6 7 8; do
-    env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 | tee -a "$LOG"
+    : > "$NLOG"
+    env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 | tee "$NLOG"
     rc=${PIPESTATUS[0]}
+    cat "$NLOG" >> "$LOG"
     [ "$rc" -eq 0 ] && break
     # soong'un üretmesi gereken phony araç hedefi mi? (order-only, boş phony ile geçilir)
-    missing="$(grep -oE "ninja: error: '[^']+', needed by" "$LOG" 2>/dev/null | tail -1 | sed "s/ninja: error: '//;s/', needed by//")"
+    # YALNIZ bu turun çıktısına bakılır (log birikimli; eski hatalar tekrar gösterilmesin)
+    missing="$(grep -oE "ninja: error: '[^']+', needed by" "$NLOG" 2>/dev/null | tail -1 | sed "s/ninja: error: '//;s/', needed by//")"
     if [ -n "$missing" ] && printf '%s' "$missing" | grep -qE '^hostTool-.*-deps$'; then
         warn "eksik phony hedef: $missing → boş phony olarak tanımlanıp devam ediliyor (deneme $attempt)"
         echo "build $missing: phony" >> "$STUBS"
