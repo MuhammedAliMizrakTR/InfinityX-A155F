@@ -204,5 +204,9 @@ grep -q -- '--no-sync' "$ROOT/scripts/20-resume.sh" && ok "20-resume --no-sync" 
 grep -q 'NO_REPO_FIX' "$ROOT/scripts/20-resume.sh" && ok "20-resume repo-fix çağırıyor" || bad "repo-fix çağrısı yok"
 grep -q 'düşen kenar' "$ROOT/scripts/20-resume.sh" && ok "20-resume düşen kenarı yazıyor" || bad "FAILED kenarı yok"
 
+grep -q 'manifest projeleri' "$ROOT/scripts/24-repo-fix.sh" && ok "24-repo-fix manifest tarıyor" || bad "manifest taraması yok"
+grep -q 'include' "$ROOT/scripts/24-repo-fix.sh" && ok "24-repo-fix include çözüyor" || bad "include yok"
+grep -q 'güncel değil' "$ROOT/scripts/20-resume.sh" && ok "20-resume bayat kit uyarısı" || bad "bayat kit uyarısı yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

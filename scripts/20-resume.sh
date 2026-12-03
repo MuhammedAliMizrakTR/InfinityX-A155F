@@ -110,7 +110,10 @@ fi
 # diskte yoksa Python istisnası atıp ninja'yı düşürüyor. Eksik dizinler boş git
 # deposu olarak onarılır (projenin içeriği bu derlemede kullanılmıyor).
 if [ "$MODE" != "dry" ] && [ "${NO_REPO_FIX:-0}" != "1" ] && [ -d "$SRC/.repo" ]; then
-    if bash "$KIT_REPO/scripts/24-repo-fix.sh" --src "$SRC" 2>&1 | sed 's/^/   /'; then
+    if [ ! -f "$KIT_REPO/scripts/24-repo-fix.sh" ]; then
+        warn "24-repo-fix.sh YOK → kit kopyası güncel değil!"
+        warn "   düzelt: cd $KIT_REPO && git fetch --depth 1 && git checkout FETCH_HEAD"
+    elif bash "$KIT_REPO/scripts/24-repo-fix.sh" --src "$SRC" 2>&1 | sed 's/^/   /'; then
         :
     else
         warn "repo manifest onarılamadı → devam ediliyor (ninja'da tekrar düşebilir)"
