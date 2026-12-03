@@ -53,12 +53,18 @@ human_sec() {
 
 # ── toplayıcılar ───────────────────────────────────────────────────────────
 log_age() { [ -s "$LOG" ] && echo $(( $(date +%s) - $(stat -c %Y "$LOG") )) || echo 0; }
-# yalnız GERÇEK derleme adımları: toplam adım >= 1000 (bootstrap 1/1, kati 4/40 hariç)
+# GERÇEK derleme adımı: iki biçim desteklenir
+#   soong/kati : "[ 34% 23871/70214]"
+#   ninja      : "[23871/70214]"   (20-resume.sh bu biçimi üretir)
 last_progress() {
-    # son alan "8431/70214]" → payda >= 1000 ise gerçek derleme adımı
-    grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null \
-      | awk '{ d=$NF; sub(/\]/,"",d); split(d, p, "/"); if (p[2]+0 >= 1000) print }' \
-      | tail -1
+    local l
+    l="$(grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null \
+         | awk '{ d=$NF; sub(/\]/,"",d); split(d,p,"/"); if (p[2]+0 >= 1000) print }' | tail -1)"
+    if [ -z "$l" ]; then
+        l="$(grep -oE '\[[0-9]+/[0-9]+\]' "$LOG" 2>/dev/null \
+             | awk '{ d=$0; gsub(/[\[\]]/,"",d); split(d,p,"/"); if (p[2]+0 >= 1000) last=sprintf("[ %d%% %s]", p[1]*100/p[2], d) } END{ if (last!="") print last }')"
+    fi
+    printf '%s' "$l"
 }
 kati_seen() { grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && echo 1 || echo 0; }
 pct_now()   { last_progress | grep -oE '[0-9]+%' | tr -d '%'; }
@@ -89,6 +95,7 @@ phase() {
     if grep -q -- '--- BITTI ---' "$LOG" 2>/dev/null; then echo "bitti"; return; fi
     if [ -f "$LOGDIR/last-failure.txt" ] && [ "$LOGDIR/last-failure.txt" -nt "$LOG" ]; then echo "hata"; return; fi
     if pgrep -x soong_build >/dev/null 2>&1; then echo "analiz"; return; fi
+    if pgrep -x ninja >/dev/null 2>&1; then echo "derleme"; return; fi
     if grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && ! grep -qE '^ \[ *[0-9]+% ' "$LOG" 2>/dev/null; then :; fi
     if [ -n "$(pct_now)" ]; then echo "derleme"; return; fi
     if [ "$(kati_seen)" = "1" ]; then echo "kati"; return; fi
@@ -212,10 +219,10 @@ render() {
     local line
     ps -eo pid,etimes,%cpu,rss,comm --sort=-rss 2>/dev/null \
       | awk 'NR==1{printf "   %-7s %-9s %-6s %-8s %s\n", "PID","SÜRE","CPU%","RSS(MB)","AD"}
-             NR>1 && ($5=="soong_build"||$5=="soong_ui"||$5=="clang"||$5=="siso"||$5=="ninja"||$5=="java"||$5=="bash"||$5=="kati") \
-               {c++; if(c<=6) printf "   %-7s %-9s %-6s %-8s %s\n", $1,
+             NR>1 && ($5=="soong_build"||$5=="soong_ui"||$5=="clang"||$5=="siso"||$5=="ninja"||$5=="java"||$5=="kati"||$5=="linker"||$5=="cc1plus"||$5=="rustc"||$5=="python3"||$5=="aapt2"||$5=="d8"||$5=="r8") \
+               {c++; if(c<=7) printf "   %-7s %-9s %-6s %-8s %s\n", $1,
                     sprintf("%dh%02dm",$2/3600,($2%3600)/60), $3, int($4/1024), $5}' \
-      | head -8
+      | head -9
     if ! pgrep -f 'soong_ui|soong_build|siso' >/dev/null 2>&1; then
         printf '   %s(aktif derleme süreci yok)%s\n' "$DIM" "$R"
     fi
