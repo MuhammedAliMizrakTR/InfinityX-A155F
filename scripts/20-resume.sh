@@ -290,6 +290,7 @@ COMBINED="$OUT/combined$SUFFIX.ninja"
     echo "subninja $OUT/build$SUFFIX.ninja"
     [ -f "$OUT/build$SUFFIX-package.ninja" ] && echo "subninja $OUT/build$SUFFIX-package.ninja"
     echo "subninja $SOONG_NINJA"
+    [ -f "$STUBS" ] && echo "include $STUBS"
 } > "$COMBINED"
 ok "yazıldı: $COMBINED"
 sed 's/^/   /' "$COMBINED"
@@ -305,12 +306,31 @@ if [ -f "$OUT/env$SUFFIX.sh" ]; then
     ok "ortam: $OUT/env$SUFFIX.sh yüklendi"
 fi
 LOG="$HOME/a15-logs/build.log"
+STUBS="$OUT/phony-stubs$SUFFIX.ninja"
 t0=$SECONDS
-env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 | tee -a "$LOG"
-rc=${PIPESTATUS[0]}
+rc=0
+for attempt in 1 2 3 4 5 6 7 8; do
+    env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 | tee -a "$LOG"
+    rc=${PIPESTATUS[0]}
+    [ "$rc" -eq 0 ] && break
+    # soong'un üretmesi gereken phony araç hedefi mi? (order-only, boş phony ile geçilir)
+    missing="$(grep -oE "ninja: error: '[^']+', needed by" "$LOG" 2>/dev/null | tail -1 | sed "s/ninja: error: '//;s/', needed by//")"
+    if [ -n "$missing" ] && printf '%s' "$missing" | grep -qE '^hostTool-.*-deps$'; then
+        warn "eksik phony hedef: $missing → boş phony olarak tanımlanıp devam ediliyor (deneme $attempt)"
+        echo "build $missing: phony" >> "$STUBS"
+        grep -q "^include $STUBS" "$COMBINED" || echo "include $STUBS" >> "$COMBINED"
+        continue
+    fi
+    break
+done
 if [ "$rc" -ne 0 ]; then
     printf '\n'
-    die "ninja başarısız (rc=$rc). Bu yol deneysel: normal yola dönmek için
+    if [ -n "${missing:-}" ]; then
+        printf '%s  eksik girdi: %s%s\n' "$D" "$missing" "$R"
+        printf '%s  Bu hedef ağaçta tanımlı değil (modül kapalı). Kaynağını bul:%s\n' "$D" "$R"
+        printf '    grep -rn "%s" ~/infinity-x --include=Android.bp | head\n' "$missing"
+    fi
+    die "ninja başarısız (rc=$rc). Yedek yol:
    cd ~ && bash ~/a15-kit2/scripts/08-wsl-build.sh --build"
 fi
 ok "derleme bitti: $(( (SECONDS-t0)/60 )) dk"
