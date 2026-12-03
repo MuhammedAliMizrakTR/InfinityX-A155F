@@ -200,5 +200,9 @@ grep -q '23-products-guard' "$ROOT/scripts/20-resume.sh" && ok "20-resume ürün
 grep -q 'KIT_REPO' "$ROOT/scripts/20-resume.sh" && ok "20-resume kit→SRC sync" || bad "sync yok"
 grep -q -- '--no-sync' "$ROOT/scripts/20-resume.sh" && ok "20-resume --no-sync" || bad "--no-sync yok"
 
+[ -x "$ROOT/scripts/24-repo-fix.sh" ] && ok "24-repo-fix çalıştırılabilir" || bad "24-repo-fix yok"
+grep -q 'NO_REPO_FIX' "$ROOT/scripts/20-resume.sh" && ok "20-resume repo-fix çağırıyor" || bad "repo-fix çağrısı yok"
+grep -q 'düşen kenar' "$ROOT/scripts/20-resume.sh" && ok "20-resume düşen kenarı yazıyor" || bad "FAILED kenarı yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

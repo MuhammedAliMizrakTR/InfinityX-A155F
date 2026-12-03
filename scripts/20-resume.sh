@@ -39,6 +39,7 @@ MODE="check"
 REL_OVERRIDE=""
 NO_KATI=0
 NO_SYNC=0
+NO_REPO_FIX=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -48,6 +49,7 @@ while [ $# -gt 0 ]; do
         --release) REL_OVERRIDE="${2:-}"; shift ;;
         --no-kati) NO_KATI=1 ;;
         --no-sync) NO_SYNC=1 ;;
+        --no-repo-fix) NO_REPO_FIX=1 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -100,6 +102,18 @@ if [ "$MODE" != "dry" ] && [ "${NO_SYNC:-0}" != "1" ]; then
         done
     else
         warn "rsync yok → sync atlandı (kit değişiklikleri uygulanmaz!)"
+    fi
+fi
+
+# ── 000) repo manifest sağlığı ─────────────────────────────────────────────
+# Derleme sırasında bir adım `repo manifest` çağırıyor; manifestteki bir proje
+# diskte yoksa Python istisnası atıp ninja'yı düşürüyor. Eksik dizinler boş git
+# deposu olarak onarılır (projenin içeriği bu derlemede kullanılmıyor).
+if [ "$MODE" != "dry" ] && [ "${NO_REPO_FIX:-0}" != "1" ] && [ -d "$SRC/.repo" ]; then
+    if bash "$KIT_REPO/scripts/24-repo-fix.sh" --src "$SRC" 2>&1 | sed 's/^/   /'; then
+        :
+    else
+        warn "repo manifest onarılamadı → devam ediliyor (ninja'da tekrar düşebilir)"
     fi
 fi
 
@@ -301,6 +315,8 @@ for attempt in 1 2 3 4 5; do
             continue
         fi
     fi
+    failed_edge="$(grep -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed 's/^FAILED: //')"
+    [ -n "$failed_edge" ] && warn "düşen kenar: $failed_edge"
     break
 done
 if [ "$krc" -ne 0 ]; then
