@@ -189,5 +189,8 @@ grep -q 'PRE/kernel' "$ROOT/scripts/21-prebuilts.sh" && ok "21-prebuilts: kernel
 grep -q '21-prebuilts' "$ROOT/scripts/08-wsl-build.sh" && ok "08 prebuilts_stage → 21" || bad "08 bağlı değil"
 grep -q -- '--no-kati' "$ROOT/scripts/20-resume.sh" && ok "20-resume --no-kati" || bad "20-resume --no-kati yok"
 
+grep -q 'prune-missing' "$ROOT/scripts/19-dedupe.py" && ok "19-dedupe --prune-missing" || bad "prune yok"
+grep -q 'prune-missing' "$ROOT/scripts/20-resume.sh" && ok "20-resume prune çağırıyor" || bad "20 prune yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
