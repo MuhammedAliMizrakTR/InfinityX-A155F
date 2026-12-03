@@ -317,7 +317,7 @@ kati_run() {
 t0=$SECONDS
 krc=1
 AGGR=0
-for attempt in 1 2 3 4 5; do
+for attempt in 1 2 3 4 5 6 7 8; do
     kati_run
     krc=$?
     [ "$krc" -eq 0 ] && break
@@ -329,6 +329,19 @@ for attempt in 1 2 3 4 5; do
             continue
         fi
     fi
+    # çift tanımlı çıktı: soong install ↔ PRODUCT_COPY_FILES ("overriding commands")
+    targets="$(grep -oE "overriding commands for target .[^']+." "$HOME/a15-logs/kati-resume.log" 2>/dev/null \
+               | sed "s/.*\`//;s/'$//" | sort -u | head -20)"
+    if [ -n "$targets" ]; then
+        nt=$(printf '%s\n' "$targets" | wc -l)
+        warn "kati çakışması: $nt hedef (soong ↔ PRODUCT_COPY_FILES) → çakışan satırlar düşürülüyor (deneme $attempt)"
+        printf '%s\n' "$targets" | while IFS= read -r tg; do
+            [ -n "$tg" ] || continue
+            python3 "$KIT_REPO/scripts/27-drop-target.py" --src "$SRC" --product "$PRODUCT" --target "$tg" 2>&1 | sed 's/^/   /'
+        done
+        continue
+    fi
+
     failed_edge="$(grep -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed 's/^FAILED: //')"
     if [ -n "$failed_edge" ]; then
         warn "düşen kenar: $failed_edge"

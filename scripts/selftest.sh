@@ -216,5 +216,9 @@ grep -q '.a15-bin' "$ROOT/scripts/20-resume.sh" && ok "20-resume şimi PATH'e ek
 grep -q 'invocations.log' "$ROOT/scripts/25-repo-shim.sh" && ok "şim çağrı kaydı tutuyor" || bad "şim kaydı yok"
 grep -q 'düşen kenar' "$ROOT/scripts/20-resume.sh" && ok "20-resume post-mortem" || bad "post-mortem yok"
 
+[ -x "$ROOT/scripts/27-drop-target.py" ] && ok "27-drop-target var" || bad "27-drop-target yok"
+grep -q 'overriding commands' "$ROOT/scripts/20-resume.sh" && ok "20-resume kati çakışmasını düşürüyor" || bad "çakışma düşürme yok"
+grep -q 'yorumu bir' "$ROOT/scripts/27-drop-target.py" && ok "27-drop-target \\ devamını korur" || bad "backslash koruması yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
