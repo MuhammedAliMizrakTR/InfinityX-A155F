@@ -229,7 +229,13 @@ render() {
     if [ "$ow" -gt 0 ]; then printf '   %s✗ %s kez OOM kill → swap/RAM yetersiz%s\n' "$RED" "$ow" "$R"; alerts=$((alerts+1)); fi
     if [ "$sw" -gt 0 ] && [ "$(( sw - swu ))" -lt 4 ]; then
         printf '   %s! swap neredeyse dolu (%s GB boş)%s\n' "$YEL" "$(( sw - swu ))" "$R"; alerts=$((alerts+1)); fi
-    if [ "$av" -lt 2 ]; then printf '   %s! RAM kritik (boşta %s GB)%s\n' "$YEL" "$av" "$R"; alerts=$((alerts+1)); fi
+    # RAM dolu olması analizde NORMAL; kritik olan takasın da tükenmesi
+    if [ "$av" -lt 2 ] && [ "$sw" -gt 0 ] && [ "$(( sw - swu ))" -ge 8 ]; then
+        printf '   %s· RAM dolu, takas devrede (%s GB boş) — analizde normal%s\n' "$DIM" "$(( sw - swu ))" "$R"
+    elif [ "$av" -lt 2 ] && [ "$(( sw - swu ))" -lt 8 ]; then
+        printf '   %s! RAM + takas kritik (RAM boşta %s GB, swap boşta %s GB)%s\n' "$RED" "$av" "$(( sw - swu ))" "$R"
+        alerts=$((alerts+1))
+    fi
     if [ "$age" -gt 600 ] && pgrep -x soong_build >/dev/null 2>&1; then
         printf '   %s! log %ss sessiz + soong çalışıyor (analiz takasta olabilir)%s\n' "$YEL" "$age" "$R"; alerts=$((alerts+1)); fi
     if [ "$ph" = "analiz" ]; then
