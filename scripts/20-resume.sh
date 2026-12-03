@@ -81,6 +81,31 @@ export LANG=C.UTF-8 LC_ALL=C.UTF-8
 export PATH="$PWD/prebuilts/build-tools/path/$HOST_TAG:$PWD/prebuilts/build-tools/$HOST_TAG/bin:$PATH"
 : "${TARGET_RELEASE:=}" ; export TARGET_RELEASE
 
+# ── soong_ui'nin kati'ye VERDİĞİ env değişkenleri (config.go / kati.go) ────
+# Bunlar olmadan kati "unknown variable: BUILD_DATETIME_FILE" gibi hatalarla düşer.
+export BUILD_DATETIME_FILE="$PWD/$OUT/build_date.txt"
+if [ ! -f "$BUILD_DATETIME_FILE" ]; then
+    mkdir -p "$(dirname "$BUILD_DATETIME_FILE")"
+    date +%s > "$BUILD_DATETIME_FILE"
+fi
+export HAS_BUILD_NUMBER="false"      # kati.go: BUILD_NUMBER yerine dosyadan okur
+unset BUILD_NUMBER
+export BUILD_USERNAME="${USER:-unknown}"
+export DIST_DIR="$PWD/$OUT/dist"
+export SHELL=/bin/bash
+export PYTHONDONTWRITEBYTECODE=1
+export UNZIP_DISABLE_ZIPBOMB_DETECTION=TRUE
+export LC_MESSAGES=C
+for _jdk in prebuilts/jdk/jdk21 prebuilts/jdk/jdk17 prebuilts/jdk/jdk11; do
+    if [ -d "$_jdk/$HOST_TAG" ]; then
+        export JAVA_HOME="$PWD/$_jdk/$HOST_TAG"
+        export ANDROID_JAVA_HOME="$JAVA_HOME"
+        export ANDROID_JAVA8_HOME="$JAVA_HOME"
+        break
+    fi
+done
+[ -n "${JAVA_HOME:-}" ] && printf '   %sjava: %s%s\n' "$D" "${JAVA_HOME#$PWD/}" "$R"
+
 KATI_COMMON=(
   --ninja
   "--ninja_dir=$OUT"
@@ -170,6 +195,8 @@ if ! kati_build; then
 fi
 if [ "${kfail:-0}" = "1" ]; then
     printf '\n'
+    printf '%s── ilk hatalar ──%s\n' "$D" "$R"
+    grep -nE "error:|unknown variable|No such file|werror" "$HOME/a15-logs/kati-resume.log" 2>/dev/null | head -8 | sed 's/^/   /'
     die "kati başarısız — ayrıntı: ~/a15-logs/kati-resume.log (hataları 'grep -n error' ile gör)
    Not: bu betik hataları SOONG ANALİZİ OLMADAN gösterir, yani her düzeltme
    denemesi ~3 dk sürer, ~55 dk değil."
