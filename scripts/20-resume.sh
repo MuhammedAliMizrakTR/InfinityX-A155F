@@ -38,6 +38,7 @@ OUT="out"
 MODE="check"
 REL_OVERRIDE=""
 NO_KATI=0
+NO_SYNC=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -46,6 +47,7 @@ while [ $# -gt 0 ]; do
         --dry-run) MODE="dry" ;;
         --release) REL_OVERRIDE="${2:-}"; shift ;;
         --no-kati) NO_KATI=1 ;;
+        --no-sync) NO_SYNC=1 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -66,7 +68,8 @@ NINJA="prebuilts/build-tools/$HOST_TAG/bin/ninja"
 SOONG_NINJA="$OUT/soong/build.$PRODUCT.ninja"
 
 # ── ön koşullar ────────────────────────────────────────────────────────────
-VER="$(git -C "$(dirname "$0")/.." rev-parse --short HEAD 2>/dev/null || echo yerel)"
+KIT_REPO="$(cd "$(dirname "$0")/.." && pwd)"
+VER="$(git -C "$KIT_REPO" rev-parse --short HEAD 2>/dev/null || echo yerel)"
 printf '%s20-resume sürümü: %s%s\n' "$D" "$VER" "$R"
 say "ön koşullar"
 if [ "$MODE" != "dry" ]; then
@@ -81,6 +84,23 @@ if [ "$MODE" != "dry" ]; then
     [ -f "$OUT/soong/installs-$PRODUCT.mk" ] && ok "installs-$PRODUCT.mk mevcut (dedupe çalışabilir)"
 else
     printf '%s  (kuru çalıştırma: ön koşullar atlandı)%s\n' "$D" "$R"
+fi
+
+# ── 00) kit ağaçlarını $SRC'ye eşitle ──────────────────────────────────────
+# 20-resume soong_ui'yi atladığı için 08'in yaptığı sync'i kendisi yapmalı;
+# yoksa kit'teki BoardConfig/device.mk değişiklikleri derlemeye hiç ulaşmaz.
+if [ "$MODE" != "dry" ] && [ "${NO_SYNC:-0}" != "1" ]; then
+    say "kit ağaçları eşitleniyor (device/samsung/$DEVICE + vendor/samsung/$DEVICE)"
+    if command -v rsync >/dev/null 2>&1; then
+        for t in "device/samsung/$DEVICE" "vendor/samsung/$DEVICE"; do
+            [ -d "$KIT_REPO/$t" ] || continue
+            mkdir -p "$SRC/$t"
+            rsync -a --exclude 'proprietary/' "$KIT_REPO/$t/" "$SRC/$t/"
+            printf '   ✓ %s\n' "$t"
+        done
+    else
+        warn "rsync yok → sync atlandı (kit değişiklikleri uygulanmaz!)"
+    fi
 fi
 
 # ── 0) kopya çakışmalarını temizle (idempotent, ~2 sn) ─────────────────────

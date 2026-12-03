@@ -197,5 +197,8 @@ python3 -c "import ast; ast.parse(open('$ROOT/scripts/23-products-guard.py').rea
     && ok "23 sözdizimi" || bad "23 sözdizimi"
 grep -q '23-products-guard' "$ROOT/scripts/20-resume.sh" && ok "20-resume ürün denetimi çağırıyor" || bad "20 guard yok"
 
+grep -q 'KIT_REPO' "$ROOT/scripts/20-resume.sh" && ok "20-resume kit→SRC sync" || bad "sync yok"
+grep -q -- '--no-sync' "$ROOT/scripts/20-resume.sh" && ok "20-resume --no-sync" || bad "--no-sync yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
