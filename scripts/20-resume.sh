@@ -249,9 +249,29 @@ else
 say "kati: Make grafiği üretiliyor (soong YOK, temiz env)"
 [ "$MODE" = "check" ] && printf '%s  scratch suffix %s → gerçek build ninja bozulmaz%s\n' "$D" "$SUFFIX" "$R"
 mkdir -p "$HOME/a15-logs"
+# kati'yi çalıştır; "COMMON_LUNCH_CHOICES" hatasında kırık AndroidProducts.mk'yi
+# devre dışı bırakıp tekrar dene (yarım repo sync'in klasik sonucu; bizi ilgilendirmeyen
+# cihazların ürün listesi bozuk oluyor).
+kati_run() {
+    "${CMD_BUILD[@]}" 2>&1 | tee "$HOME/a15-logs/kati-resume.log" | tail -25
+    local r=${PIPESTATUS[0]}
+    return "$r"
+}
 t0=$SECONDS
-"${CMD_BUILD[@]}" 2>&1 | tee "$HOME/a15-logs/kati-resume.log" | tail -25
-krc=${PIPESTATUS[0]}
+krc=1
+for attempt in 1 2 3 4; do
+    kati_run
+    krc=$?
+    [ "$krc" -eq 0 ] && break
+    apf="$(grep -oE "^[^:]+AndroidProducts\.mk" "$HOME/a15-logs/kati-resume.log" 2>/dev/null | tail -1)"
+    if [ -n "$apf" ] && [ -f "$apf" ] \
+       && grep -q "COMMON_LUNCH_CHOICES contains" "$HOME/a15-logs/kati-resume.log" 2>/dev/null; then
+        warn "kırık ürün listesi: $apf → devre dışı bırakılıp tekrar denenecek"
+        mv "$apf" "$apf.disabled-a15" && ok "taşındı: $apf.disabled-a15 (geri almak: mv)"
+        continue
+    fi
+    break
+done
 if [ "$krc" -ne 0 ]; then
     printf '\n%s── ilk hatalar ──%s\n' "$D" "$R"
     grep -nE "error:|unknown variable|No such file|werror" "$HOME/a15-logs/kati-resume.log" 2>/dev/null | head -8 | sed 's/^/   /'
