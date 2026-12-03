@@ -60,8 +60,14 @@ collect() {  # arşive girecek dosyalar (yoksa atlanır)
     do
         [ -f "$f" ] && printf '%s\n' "$f"
     done
-    if [ "$WITH_DEPS" = "1" ] && [ -f "$OUT/.ninja_deps" ]; then
-        printf '%s\n' "$OUT/.ninja_deps"
+    # .ninja_deps = başlık (#include) bağımlılık veritabanı. Küçükse (<=100 MB)
+    # her zaman dahil et: yoksa geri yüklemede depfile'lı TÜM C++ nesneleri
+    # "deps missing" sayılıp yeniden derlenir (saatler).
+    if [ -f "$OUT/.ninja_deps" ]; then
+        deps_kb=$(du -k "$OUT/.ninja_deps" 2>/dev/null | cut -f1)
+        if [ "$WITH_DEPS" = "1" ] || [ "${deps_kb:-0}" -le 102400 ]; then
+            printf '%s\n' "$OUT/.ninja_deps"
+        fi
     fi
 }
 
@@ -90,8 +96,13 @@ mapfile -t FILES < <(collect)
 
 total_kb=$(du -ck "${FILES[@]}" 2>/dev/null | tail -1 | awk '{print $1}')
 say "arşivlenecek: ${#FILES[@]} dosya · $((total_kb / 1024)) MB"
-if [ "$WITH_DEPS" = "0" ] && [ -f "$OUT/.ninja_deps" ]; then
-    row ".ninja_deps" "$(du -h "$OUT/.ninja_deps" | cut -f1) — dahil değil (--with-deps ile ekle)"
+if [ -f "$OUT/.ninja_deps" ]; then
+    deps_kb=$(du -k "$OUT/.ninja_deps" 2>/dev/null | cut -f1)
+    if [ "$WITH_DEPS" = "1" ] || [ "${deps_kb:-0}" -le 102400 ]; then
+        row ".ninja_deps" "$(du -h "$OUT/.ninja_deps" | cut -f1) — dahil (başlık bağımlılıkları korunur)"
+    else
+        row ".ninja_deps" "$(du -h "$OUT/.ninja_deps" | cut -f1) — 100 MB üzeri, dahil DEĞİL (--with-deps)"
+    fi
 fi
 if [ "$((total_kb / 1024))" -gt 4096 ]; then
     warn "4 GB üzeri — disk doluysa --with-deps kullanma / arşivi sil"
