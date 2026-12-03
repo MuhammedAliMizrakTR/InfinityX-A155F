@@ -50,13 +50,33 @@ OUT_TOKENS = {
 }
 
 
-def norm_dest(dest: str) -> str:
-    d = dest.strip()
+# Bazı (eski/özel) ürünlerde TARGET_COPY_OUT_VENDOR = "system/vendor",
+# TARGET_COPY_OUT_PRODUCT = "system/product" gibi SYSTEM altına düşer.
+# Bu yüzden her token için birden çok olası karşılık üretip HEPSİNİ deneriz.
+VENDORISH = {"vendor", "odm", "product", "system_ext", "vendor_dlkm", "odm_dlkm"}
+
+
+def _clean(d: str) -> str:
+    d = d.strip().lstrip("/")
+    if d.startswith("./"):
+        d = d[2:]
+    return re.sub(r"/{2,}", "/", d)
+
+
+def norm_variants(dest: str):
+    """hedef yolun olası tüm normalizasyonları (token → gerçek çıktı yolu)"""
+    variants = [dest]
     for token, part in sorted(OUT_TOKENS.items(), key=lambda kv: -len(kv[0])):
-        d = d.replace("$(%s)" % token, part).replace("${%s}" % token, part)
-    d = d.strip().lstrip("/").lstrip("./")
-    d = re.sub(r"/{2,}", "/", d)
-    return d
+        pat_a, pat_b = "$(%s)" % token, "${%s}" % token
+        if not any(pat_a in v or pat_b in v for v in variants):
+            continue
+        reps = [part, "system/" + part] if part in VENDORISH else [part]
+        out = []
+        for v in variants:
+            for rep in reps:
+                out.append(v.replace(pat_a, rep).replace(pat_b, rep))
+        variants = out
+    return {_clean(v) for v in variants}
 
 
 def suffix_of(path: str, product: str):
@@ -115,10 +135,13 @@ def scan_file(path, targets, dry, rel):
     for i, line in enumerate(lines, 1):
         pr = copy_pairs(line)
         if pr:
-            dst = norm_dest(pr[1])
-            if dst in targets:
-                hits.append((rel, i, pr[0], dst, targets[dst]))
-                continue
+            for dst in norm_variants(pr[1]):
+                if dst in targets:
+                    hits.append((rel, i, pr[0], dst, targets[dst]))
+                    break
+            else:
+                keep.append(line)
+            continue
         keep.append(line)
     if not hits:
         return 0
@@ -159,9 +182,14 @@ def main():
     if not os.path.isdir(os.path.join(src, "out")):
         sys.exit("✗ %s/out yok — kaynak ağacı yanlış mı?" % src)
 
+    mk_files = glob.glob(os.path.join(src, "out/soong/**/installs-*.mk"), recursive=True)
+    if not mk_files:
+        sys.exit("✗ installs-*.mk yok — soong hiç çalışmamış olabilir")
     targets = soong_targets(src, a.product)
     if not targets:
-        sys.exit("✗ installs-*.mk bulunamadı (soong henüz üretmedi)")
+        sys.exit("✗ installs-*.mk var (%d) ama --product '%s' ile hedef çıkmadı.\n"
+                 "  --product CIHAZ adı olmalı (ör. a15), ürün adı değil (infinity_a15)."
+                 % (len(mk_files), a.product))
     print("· soong hedefi: %d yolu (installs-*.mk)" % len(targets))
 
     # ── mod 2: log'dan hedefler ──
