@@ -45,6 +45,28 @@ def analyse(path):
     return missing, sorted(products)
 
 
+def includes_of(path):
+    """dosyanın include ettiği yollar (göreli çözülmüş)"""
+    out = []
+    try:
+        for line in open(path, errors="replace"):
+            ls = line.strip()
+            if ls.startswith("#"):
+                continue
+            m = re.match(r"^[-s]*include\s+(\S+)", ls)
+            if not m:
+                continue
+            t = m.group(1)
+            t = t.replace("$(LOCAL_DIR)", os.path.dirname(path))
+            t = t.replace("$(LOCAL_PATH)", os.path.dirname(path))
+            if "$(" in t or "${" in t:
+                continue          # çözemediğimiz değişken → yanlış pozitif verme
+            out.append(t)
+    except OSError:
+        pass
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=os.path.expanduser("~/infinity-x"))
@@ -71,27 +93,45 @@ def main():
         files += glob.glob(os.path.join(src, r, "**", "AndroidProducts.mk"), recursive=True)
     files = sorted(set(f for f in files if "/out/" not in f))
 
-    bad = 0
+    # 1) tanımsız ürün içerenler
+    broken = {}
     for f in files:
-        rel = os.path.relpath(f, src)
         missing, products = analyse(f)
-        if not products:
-            continue                          # ürün tanımlamıyor → karışma
-        if not missing:
-            continue
-        bad += 1
+        if products and missing:
+            broken[f] = "tanımsız ürün: " + " ".join(missing[:6]) + (" ..." if len(missing) > 6 else "")
+
+    # 2) include zinciri: kırık/eksik dosyayı include edenleri de ekle (10 tura kadar)
+    for _ in range(10):
+        changed = False
+        for f in files:
+            if f in broken:
+                continue
+            for inc in includes_of(f):
+                inc_abs = inc if os.path.isabs(inc) else os.path.join(src, inc)
+                inc_abs = os.path.normpath(inc_abs)
+                if (inc_abs in broken) or (not os.path.exists(inc_abs)):
+                    broken[f] = "include edilen dosya yok/kaçak: %s" % inc
+                    changed = True
+                    break
+        if not changed:
+            break
+
+    if not broken:
+        print("✓ tüm AndroidProducts.mk tutarlı (%d dosya)" % len(files))
+        return 0
+
+    for f, why in sorted(broken.items()):
+        rel = os.path.relpath(f, src)
         print("✗ %s" % rel)
-        print("    tanımsız ürün: %s" % " ".join(missing[:6]) + (" ..." if len(missing) > 6 else ""))
+        print("    %s" % why)
         if a.dry_run:
             print("    (dry-run: taşınmadı)")
             continue
         os.rename(f, f + ".disabled-a15")
         print("    ✓ %s.disabled-a15 (geri: --restore)" % rel)
 
-    if bad == 0:
-        print("✓ tüm AndroidProducts.mk tutarlı (%d dosya)" % len(files))
-    elif not a.dry_run:
-        print("\n%d kırık dosya devre dışı bırakıldı" % bad)
+    if not a.dry_run:
+        print("\n%d kırık dosya devre dışı bırakıldı" % len(broken))
     return 0
 
 
