@@ -117,12 +117,16 @@ else
     ok "out/release-config mevcut"
 fi
 
-# ── JAVA_HOME ──────────────────────────────────────────────────────────────
-JH=""
+# ── JAVA: soong/make_vars-*.mk ile BİREBİR aynı olmalı ────────────────────
+# make_vars "Soong variable check failed" verir; Soong bu yolları RELATIVE saklar
+# (ör. ANDROID_JAVA8_HOME=prebuilts/jdk/jdk8/linux-x86). Absolute verirsek uyuşmaz.
+JH=""; J8=""
 for _jdk in prebuilts/jdk/jdk21 prebuilts/jdk/jdk17 prebuilts/jdk/jdk11; do
-    if [ -d "$PWD/$_jdk/$HOST_TAG" ]; then JH="$PWD/$_jdk/$HOST_TAG"; break; fi
+    if [ -d "$PWD/$_jdk/$HOST_TAG" ]; then JH="$_jdk/$HOST_TAG"; break; fi
 done
-[ -n "$JH" ] && ok "java: ${JH#$PWD/}"
+J8="$JH"
+[ -d "$PWD/prebuilts/jdk/jdk8/$HOST_TAG" ] && J8="prebuilts/jdk/jdk8/$HOST_TAG"
+[ -n "$JH" ] && ok "java: $JH  ·  java8: $J8"
 
 # BUILD_DATETIME_FILE (kati bunu okur; soong_ui config.go:489)
 BDT="$PWD/$OUT/build_date.txt"
@@ -151,7 +155,7 @@ ENVV=(
   "UNZIP_DISABLE_ZIPBOMB_DETECTION=TRUE"
 )
 [ -n "$REL" ] && ENVV+=("TARGET_RELEASE=$REL")
-[ -n "$JH" ]  && ENVV+=("JAVA_HOME=$JH" "ANDROID_JAVA_HOME=$JH" "ANDROID_JAVA8_HOME=$JH")
+[ -n "$JH" ]  && ENVV+=("JAVA_HOME=$JH" "ANDROID_JAVA_HOME=$JH" "ANDROID_JAVA8_HOME=$J8")
 
 KATI_COMMON=(
   --ninja
