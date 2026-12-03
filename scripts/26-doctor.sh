@@ -53,6 +53,9 @@ if [ -s "$SRC/.a15-bin/invocations.log" ]; then
     printf '     son 3:\n'; tail -3 "$SRC/.a15-bin/invocations.log" | sed 's/^/       /'
 fi
 
+row "repo yaması" "$(python3 "$KIT_REPO/scripts/28-repo-patch.py" --src "$SRC" --check 2>/dev/null | sed 's/^ *//' || echo '?')"
+row "arşivler" "$(ls -1 "$HOME/a15-out"/soong-state-*.tar.gz 2>/dev/null | wc -l) adet"
+
 H "4. repo manifest testi"
 if command -v repo >/dev/null 2>&1; then
     row "repo yolu" "$(command -v repo)"

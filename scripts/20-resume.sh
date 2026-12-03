@@ -41,6 +41,7 @@ NO_KATI=0
 NO_SYNC=0
 NO_REPO_FIX=0
 NO_SHIM=0
+NO_REPO_PATCH=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -52,6 +53,7 @@ while [ $# -gt 0 ]; do
         --no-sync) NO_SYNC=1 ;;
         --no-repo-fix) NO_REPO_FIX=1 ;;
         --no-shim) NO_SHIM=1 ;;
+        --no-repo-patch) NO_REPO_PATCH=1 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -126,6 +128,13 @@ if [ "$MODE" != "dry" ] && [ "${NO_REPO_FIX:-0}" != "1" ] && [ -d "$SRC/.repo" ]
     if [ "${NO_SHIM:-0}" != "1" ]; then
         bash "$KIT_REPO/scripts/25-repo-shim.sh" --src "$SRC" 2>&1 | sed 's/^/   /' || \
             warn "repo şimi kurulamadı → repo manifest hatası derlemeyi düşürebilir"
+    fi
+
+    # Kök çözüm: repo aracının kendisini yamala (eksik proje dizininde istisna
+    # atmasın). Çağrı hangi yoldan gelirse gelsin etkilidir.
+    if [ "${NO_REPO_PATCH:-0}" != "1" ] && [ -f "$KIT_REPO/scripts/28-repo-patch.py" ]; then
+        python3 "$KIT_REPO/scripts/28-repo-patch.py" --src "$SRC" 2>&1 | sed 's/^/   /' || \
+            warn "repo yaması uygulanamadı (şim devrede kalır)"
     fi
 fi
 
