@@ -168,54 +168,12 @@ find_input() {   # $1 = desen
 }
 
 prebuilts_stage() {
-    local pre="$SRC/device/samsung/a15/prebuilts"
-    mkdir -p "$pre"
-    # 1) kernel tar → boot.img (hazır imaj; kaynak yok)
-    if [ ! -f "$pre/boot.img" ] && [ -f "$KIT/device/samsung/a15/prebuilts/boot.img" ]; then
-        cp -f "$KIT/device/samsung/a15/prebuilts/boot.img" "$pre/boot.img"
-        ok "prebuilts/boot.img ← kit ($(stat -c%s "$pre/boot.img") B)"
-    fi
-    if [ ! -f "$pre/boot.img" ]; then
-        local ktar=""
-        case "$KERNEL_VARIANT" in
-            stock)       ktar="$(find_input '*stock_optimized*GKI.tar*')" ;;
-            bakasu)      ktar="$(find_input '*bakasu*GKI.tar*')" ;;
-            kernelsunext) ktar="$(find_input '*kernelsunext*GKI.tar*')" ;;
-        esac
-        if [ -z "$ktar" ]; then
-            ktar="$(find_input '*GKI.tar*')"
-            [ -n "$ktar" ] && warn "KERNEL_VARIANT=$KERNEL_VARIANT tar'ı yok → $(basename "$ktar") kullanılıyor"
-            [ "$KERNEL_VARIANT" != "stock" ] && [ -n "$ktar" ] \
-                && warn "dikkat: bu çekirdek SUSFS/bakasu içermiyor (istenen: $KERNEL_VARIANT)"
-        fi
-        if [ -n "$ktar" ]; then
-            local tmp; tmp="$(mktemp -d)"
-            tar -xf "$ktar" -C "$tmp" 2>/dev/null || warn "kernel tar açılamadı: $ktar"
-            local boot; boot="$(find "$tmp" -name 'boot.img' -print -quit)"
-            if [ -n "$boot" ]; then
-                cp -f "$boot" "$pre/boot.img"
-                ok "prebuilts/boot.img ← $(basename "$ktar") ($(stat -c%s "$pre/boot.img") B)"
-            else
-                local img dtb
-                img="$(find "$tmp" \( -name Image -o -name kernel \) -type f -print -quit)"
-                dtb="$(find "$tmp" \( -name 'dtb.img' -o -name dtb \) -type f -print -quit)"
-                [ -n "$img" ] && cp -f "$img" "$pre/kernel"
-                [ -n "$dtb" ] && cp -f "$dtb" "$pre/dtb.img"
-                [ -n "$img" ] || warn "kernel tar'ında boot.img/Image yok: $(ls "$tmp")"
-            fi
-            rm -rf "$tmp"
-        else
-            warn "kernel tar yok ($IN_DIR) — boot.img derlenemez"
-        fi
-    fi
-    # 2) stok vendor_boot + dtbo (açılmış stok imajlardan)
-    for f in vendor_boot.img dtbo.img; do
-        if [ ! -f "$pre/$f" ] && [ -f "$WORK/stock/images/$f" ]; then
-            cp -f "$WORK/stock/images/$f" "$pre/$f"; ok "prebuilts/$f ← stok ROM"
-        fi
-    done
-    ls -la "$pre" 2>/dev/null | sed 's/^/     /'
-    return 0
+    # boot.img / kernel / dtbo.img / vendor_boot.img → device/samsung/a15/prebuilts
+    # (tek kaynak: scripts/21-prebuilts.sh; 20-resume.sh de aynı script'i çağırır)
+    bash "$KIT/scripts/21-prebuilts.sh" --src "$SRC" --in-dir "$IN_DIR" \
+        --work "$WORK" --variant "$KERNEL_VARIANT" 2>&1 | sed 's/^/   /'
+    [ -f "$SRC/device/samsung/a15/prebuilts/kernel" ] \
+        || warn "prebuilts/kernel yok → kernel.mk hedefi ('out/.../kernel') derlenemez"
 }
 
 sync_stage() {

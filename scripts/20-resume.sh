@@ -37,6 +37,7 @@ HOST_TAG="linux-x86"
 OUT="out"
 MODE="check"
 REL_OVERRIDE=""
+NO_KATI=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
         --resume)  MODE="resume" ;;
         --dry-run) MODE="dry" ;;
         --release) REL_OVERRIDE="${2:-}"; shift ;;
+        --no-kati) NO_KATI=1 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -86,6 +88,15 @@ if [ -f "$DEDUPE" ] && [ -f "$OUT/soong/installs-$PRODUCT.mk" ]; then
     python3 "$DEDUPE" --src "$SRC" --product "$DEVICE" 2>&1 | sed 's/^/   /'
 else
     warn "dedupe atlandı (19-dedupe.py veya installs-*.mk yok)"
+fi
+
+# ── prebuilts: boot.img / kernel / dtbo / vendor_boot ──────────────────────
+PRE_SCRIPT="$(cd "$(dirname "$0")" && pwd)/21-prebuilts.sh"
+if [ -f "$PRE_SCRIPT" ] && [ "$MODE" != "dry" ]; then
+    say "prebuilts hazırlığı (BoardConfig'in beklediği imajlar)"
+    bash "$PRE_SCRIPT" --src "$SRC" 2>&1 | sed 's/^/   /'
+else
+    warn "21-prebuilts.sh yok → imaj hazırlığı atlandı"
 fi
 
 # ── TARGET_RELEASE: önceki BAŞARILI derlemenin izinden ─────────────────────
@@ -224,6 +235,17 @@ if [ "$MODE" = "dry" ]; then
 fi
 
 # ── 1) kati: Make grafiği ──────────────────────────────────────────────────
+if [ "$NO_KATI" = "1" ]; then
+    say "kati ATLANDI (--no-kati): mevcut ninja kullanılacak"
+    if [ "$MODE" = "check" ]; then
+        [ -f "$OUT/build$SUFFIX.ninja" ] || die "$OUT/build$SUFFIX.ninja yok — --no-kati kullanılamaz"
+        ok "mevcut grafik: $(du -h "$OUT/build$SUFFIX.ninja" | cut -f1)"
+        exit 0
+    fi
+    [ -f "$OUT/build$SUFFIX.ninja" ] || die "$OUT/build$SUFFIX.ninja yok → kati'yi atlayamazsın"
+    ok "mevcut grafik: $(du -h "$OUT/build$SUFFIX.ninja" | cut -f1)"
+    KATI_DONE=1
+else
 say "kati: Make grafiği üretiliyor (soong YOK, temiz env)"
 [ "$MODE" = "check" ] && printf '%s  scratch suffix %s → gerçek build ninja bozulmaz%s\n' "$D" "$SUFFIX" "$R"
 mkdir -p "$HOME/a15-logs"
@@ -240,6 +262,7 @@ if [ "$krc" -ne 0 ]; then
     die "kati başarısız (ayrıntı: ~/a15-logs/kati-resume.log)"
 fi
 ok "kati temiz: Make grafiği çakışmasız ($((SECONDS-t0)) sn)"
+fi
 
 if [ "$MODE" = "check" ]; then
     say "sonuç"
@@ -249,8 +272,10 @@ if [ "$MODE" = "check" ]; then
 fi
 
 # ── 2) kati: paketleme ─────────────────────────────────────────────────────
-say "kati: paketleme grafiği"
-if ! "${CMD_PKG[@]}" >"$HOME/a15-logs/kati-package.log" 2>&1; then
+if [ "${KATI_DONE:-0}" = "1" ]; then
+    say "kati: paketleme grafiği ATLANDI (--no-kati)"
+elif ! "${CMD_PKG[@]}" >"$HOME/a15-logs/kati-package.log" 2>&1; then
+    say "kati: paketleme grafiği"
     warn "paketleme grafiği başarısız → ~/a15-logs/kati-package.log (build devam edebilir)"
 fi
 

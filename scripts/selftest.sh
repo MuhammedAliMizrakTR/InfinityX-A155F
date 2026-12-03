@@ -183,5 +183,11 @@ bash -n "$ROOT/scripts/20-resume.sh" 2>/dev/null && ok "20-resume.sh sözdizimi"
 grep -q 'combinedBuildNinjaTemplate\|highmem_pool' "$ROOT/scripts/20-resume.sh" && ok "20-resume: combined ninja şablonu" || bad "20-resume combined yok"
 grep -q 'werror_overriding_commands' "$ROOT/scripts/20-resume.sh" && ok "20-resume: kati argüman seti" || bad "20-resume kati args yok"
 
+[ -f "$ROOT/scripts/21-prebuilts.sh" ] && ok "21-prebuilts.sh var" || bad "21-prebuilts.sh yok"
+bash -n "$ROOT/scripts/21-prebuilts.sh" 2>/dev/null && ok "21-prebuilts.sh sözdizimi" || bad "21-prebuilts sözdizimi"
+grep -q 'PRE/kernel' "$ROOT/scripts/21-prebuilts.sh" && ok "21-prebuilts: kernel hazırlığı" || bad "21-prebuilts kernel yok"
+grep -q '21-prebuilts' "$ROOT/scripts/08-wsl-build.sh" && ok "08 prebuilts_stage → 21" || bad "08 bağlı değil"
+grep -q -- '--no-kati' "$ROOT/scripts/20-resume.sh" && ok "20-resume --no-kati" || bad "20-resume --no-kati yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
