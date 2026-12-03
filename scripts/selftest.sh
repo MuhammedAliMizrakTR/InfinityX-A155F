@@ -220,5 +220,9 @@ grep -q 'düşen kenar' "$ROOT/scripts/20-resume.sh" && ok "20-resume post-morte
 grep -q 'overriding commands' "$ROOT/scripts/20-resume.sh" && ok "20-resume kati çakışmasını düşürüyor" || bad "çakışma düşürme yok"
 grep -q 'yorumu bir' "$ROOT/scripts/27-drop-target.py" && ok "27-drop-target \\ devamını korur" || bad "backslash koruması yok"
 
+grep -q 'A15_REPO_SHIM' "$ROOT/scripts/25-repo-shim.sh" && ok "25-repo-shim gerçek repo'yu sarmalıyor" || bad "sarmalayıcı yok"
+grep -q -- '--undo' "$ROOT/scripts/25-repo-shim.sh" && ok "25-repo-shim --undo" || bad "--undo yok"
+grep -q 'repo sarmalayıcı' "$ROOT/scripts/26-doctor.sh" && ok "doktor sarmalayıcıyı gösteriyor" || bad "doktor sarmalayıcı yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

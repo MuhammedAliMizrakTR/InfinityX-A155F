@@ -40,6 +40,11 @@ row "boardconfig bayrak" "$(grep -c 'BUILD_BROKEN_ELF_PREBUILT' "$SRC/device/sam
 
 H "3. ŞİM"
 row ".a15-bin/repo" "$([ -x "$SRC/.a15-bin/repo" ] && echo ✓ || echo '✗ YOK')"
+if command -v repo >/dev/null 2>&1 && grep -q A15_REPO_SHIM "$(command -v repo)" 2>/dev/null; then
+    row "repo sarmalayıcı" "✓ KURULU ($(command -v repo) → .a15real)"
+else
+    row "repo sarmalayıcı" "✗ yok (mutlak yol çağrıları korunmuyor)"
+fi
 if [ -f "$SRC/.a15-bin/repo" ]; then
     row "gerçek repo" "$(grep -m1 '^REAL_REPO=' "$SRC/.a15-bin/repo" | cut -d'"' -f2)"
 fi
