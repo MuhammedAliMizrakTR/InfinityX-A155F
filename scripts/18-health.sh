@@ -70,20 +70,79 @@ last_progress() {
 kati_seen() { grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && echo 1 || echo 0; }
 nj_step()   { local f="$SRC/out/.ninja_log"; [ -s "$f" ] && echo $(( $(wc -l < "$f") - 1 )); }
 nj_total()  { grep -aoE '\[[0-9]+/[0-9]+\]' "$LOG" 2>/dev/null | tail -1 | grep -oE '/[0-9]+' | tr -d '/'; }
+# Grafiğin GERÇEK toplam hedef sayısı: ninja dosyalarındaki `build` kenarları
+# (combined + subninja/include zinciri). Arka planda, 15 dk önbellekle hesaplanır.
+# Ninja'nın ekrandaki "/N" değeri devam koşusunda KALAN iştir (209669 → 167212),
+# bu yüzden payda olarak kullanılamaz.
+graph_total() {
+    local cache="$LOGDIR/.health-graphtotal" now t v
+    now=$(date +%s)
+    if [ -s "$cache" ]; then IFS=: read -r t v < "$cache"; fi
+    case "${t:-}" in ''|*[!0-9]*) t=0 ;; esac
+    case "${v:-}" in ''|*[!0-9]*) v=0 ;; esac
+    if [ "${LITE:-0}" != "1" ] && [ $(( now - t )) -ge 900 ] && [ ! -e "$cache.lock" ]; then
+        : > "$cache.lock" 2>/dev/null || true
+        (
+            python3 - "$SRC/out" > "$cache.tmp" 2>/dev/null <<'PYEOF'
+import os, sys
+root = sys.argv[1]
+seen, todo, total = set(), [], 0
+for name in ("combined-infinity_a15.ninja",):
+    p = os.path.join(root, name)
+    if os.path.exists(p):
+        todo.append(p)
+while todo and len(seen) < 200:
+    f = todo.pop()
+    rp = os.path.realpath(f)
+    if rp in seen:
+        continue
+    seen.add(rp)
+    try:
+        with open(f, errors="replace") as fh:
+            for line in fh:
+                if line.startswith("build "):
+                    total += 1
+                elif line.startswith(("subninja ", "include ")):
+                    ref = line.split(None, 1)[1].strip()
+                    cand = ref if os.path.isabs(ref) else os.path.join(root, ref)
+                    if os.path.exists(cand):
+                        todo.append(cand)
+    except OSError:
+        pass
+print(total)
+PYEOF
+            printf '%s:%s\n' "$(date +%s)" "$(cat "$cache.tmp" 2>/dev/null || echo 0)" > "$cache"
+            rm -f "$cache.tmp"
+        ) &
+        rm -f "$cache.lock"
+    fi
+    if [ "$v" -le 0 ]; then          # henüz hesaplanmadıysa logdaki en büyük N
+        v="$(cat "$LOGDIR/.health-maxtotal" 2>/dev/null || echo 0)"
+        case "${v:-}" in ''|*[!0-9]*) v=0 ;; esac
+    fi
+    echo "$v"
+}
+# bu koşunun sayacı: son "[k/N]" (ninja devam ederken 1'den başlar)
+run_step()  { last_progress | grep -oE '[0-9]+/[0-9]+' | tail -1; }
 # log canlı değilse (eski 20-resume sürümü tur sonunda yazıyordu) ilerleme
 # out/.ninja_log'dan okunur: ninja her tamamlanan hedefi oraya ANINDA yazar.
 pct_now() {
-    local age st tot
-    age="$(log_age)"; st="$(nj_step)"; tot="$(nj_total)"
-    if [ "${age:-0}" -gt 120 ] && [ -n "$st" ] && [ -n "$tot" ] && [ "$tot" -gt 0 ]; then
-        echo $(( st * 100 / tot )); return
+    # MUTLAK yüzde: tamamlanan hedef / grafik toplamı (restart yanılsaması olmaz)
+    local st tot p
+    st="$(nj_step)"; tot="$(graph_total)"
+    # payda tamamlanandan küçükse (grafik küçüldü/ölçüm eksik) → tamamlananı payda al
+    [ "${tot:-0}" -gt 0 ] && [ "${st:-0}" -gt "$tot" ] && tot="$st"
+    if [ -n "$st" ] && [ "${tot:-0}" -gt 0 ]; then
+        p=$(( st * 100 / tot )); [ "$p" -gt 100 ] && p=100
+        echo "$p"; return
     fi
     last_progress | grep -oE '[0-9]+%' | tr -d '%'
 }
 step_now()  {
-    local age st tot
-    age="$(log_age)"; st="$(nj_step)"; tot="$(nj_total)"
-    if [ "${age:-0}" -gt 120 ] && [ -n "$st" ] && [ -n "$tot" ] && [ "$tot" -gt 0 ]; then
+    local st tot
+    st="$(nj_step)"; tot="$(graph_total)"
+    [ "${tot:-0}" -gt 0 ] && [ "${st:-0}" -gt "$tot" ] && tot="$st"
+    if [ -n "$st" ] && [ "${tot:-0}" -gt 0 ]; then
         echo "$st/$tot"; return
     fi
     last_progress | grep -oE '[0-9]+/[0-9]+' | tail -1
@@ -253,7 +312,13 @@ render() {
     esac
     printf '\n %sFAZ%s      %s%s%s\n' "$B" "$R" "$color" "$ph_label" "$R"
     if [ -n "$p" ]; then
-        printf ' %sİLERLEME%s  [%s] %s%s%%%s  adım %s\n' "$B" "$R" "$(bar "$p" 30)" "$B" "$p" "$R" "$step"
+        local runinfo=""
+        local rs rt
+        rs="$(run_step)"; rt="$(graph_total)"
+        if [ -n "$rs" ] && [ -n "$rt" ]; then
+            runinfo="  ${DIM}· bu koşu ${rs}${R}"
+        fi
+        printf ' %sİLERLEME%s  [%s] %s%s%%%s  toplam %s%s\n' "$B" "$R" "$(bar "$p" 30)" "$B" "$p" "$R" "$step" "$runinfo"
     else
         case "$ph" in
             analiz) printf ' %sİLERLEME%s  %ssoong analizi: 70.214 hedefin grafiği kuruluyor (sayısal %% derleme fazında)%s\n' "$B" "$R" "$DIM" "$R" ;;

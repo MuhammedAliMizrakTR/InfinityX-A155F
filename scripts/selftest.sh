@@ -246,5 +246,8 @@ grep -q '.health-cpu' "$ROOT/scripts/18-health.sh" && ok "CPU ölçümü bekleme
 grep -q 'not found' "$ROOT/scripts/20-resume.sh" && ok "20-resume eksik host aracını yakalıyor" || bad "host aracı yakalama yok"
 grep -q 'GOPROXY=off' "$ROOT/scripts/30-build-lfi-bind.sh" && ok "lfi-bind çevrimdışı derleniyor" || bad "GOPROXY kapalı değil"
 
+grep -q 'graph_total()' "$ROOT/scripts/18-health.sh" && ok "health paydayı grafikten sayıyor" || bad "grafik paydası yok"
+grep -q 'bu koşu' "$ROOT/scripts/18-health.sh" && ok "health bu koşu/toplam ayrımını gösteriyor" || bad "koşu ayrımı yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
