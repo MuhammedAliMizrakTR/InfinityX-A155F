@@ -42,6 +42,7 @@ NO_SYNC=0
 NO_REPO_FIX=0
 NO_SHIM=0
 NO_REPO_PATCH=0
+NO_LFI_FIX=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -54,6 +55,7 @@ while [ $# -gt 0 ]; do
         --no-repo-fix) NO_REPO_FIX=1 ;;
         --no-shim) NO_SHIM=1 ;;
         --no-repo-patch) NO_REPO_PATCH=1 ;;
+        --no-lfi-fix) NO_LFI_FIX=1 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -349,6 +351,25 @@ for attempt in 1 2 3 4 5 6 7 8; do
             python3 "$KIT_REPO/scripts/27-drop-target.py" --src "$SRC" --product "$PRODUCT" --target "$tg" 2>&1 | sed 's/^/   /'
         done
         continue
+    fi
+
+    # eksik HOST ARACI: "out/host/linux-x86/bin/<araç>: not found"
+    # (proje ağaçta yoksa soong aracı hiç üretmez; elle derleyip koyarız,
+    #  soong yeniden analizi gerekmez → 55 dk kazanç)
+    notfound="$(grep -oE 'out/host/linux-x86/bin/[A-Za-z0-9._-]+: not found' "$NLOG" 2>/dev/null | head -1 | sed 's/: not found//')"
+    if [ -n "$notfound" ]; then
+        tool="$(basename "$notfound")"
+        warn "eksik host aracı: $notfound (deneme $attempt)"
+        case "$tool" in
+            lfi-bind)
+                if [ "${NO_LFI_FIX:-0}" != "1" ] && [ -f "$KIT_REPO/scripts/30-build-lfi-bind.sh" ]; then
+                    bash "$KIT_REPO/scripts/30-build-lfi-bind.sh" --src "$SRC" 2>&1 | sed 's/^/   /' \
+                        && { ok "araç kuruldu → ninja tekrar denenecek"; continue; }
+                fi
+                ;;
+        esac
+        warn "otomatik kurulum yok → elle: bash $KIT_REPO/scripts/30-build-lfi-bind.sh"
+        break
     fi
 
     failed_edge="$(grep -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed 's/^FAILED: //')"

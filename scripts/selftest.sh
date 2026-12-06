@@ -242,5 +242,9 @@ grep -q '.health-out' "$ROOT/scripts/18-health.sh" && ok "health du'yu önbelle�
 grep -q 'sleep 1$' "$ROOT/scripts/18-health.sh" && bad "health içinde sleep 1 var (donma)" || ok "health içinde bekleyen sleep yok"
 grep -q '.health-cpu' "$ROOT/scripts/18-health.sh" && ok "CPU ölçümü beklemesiz" || bad "CPU beklemesiz değil"
 
+[ -x "$ROOT/scripts/30-build-lfi-bind.sh" ] && ok "30-build-lfi-bind var" || bad "lfi-bind betiği yok"
+grep -q 'not found' "$ROOT/scripts/20-resume.sh" && ok "20-resume eksik host aracını yakalıyor" || bad "host aracı yakalama yok"
+grep -q 'GOPROXY=off' "$ROOT/scripts/30-build-lfi-bind.sh" && ok "lfi-bind çevrimdışı derleniyor" || bad "GOPROXY kapalı değil"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
