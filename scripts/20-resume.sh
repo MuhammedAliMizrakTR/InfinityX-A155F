@@ -417,11 +417,15 @@ LOG="$HOME/a15-logs/build.log"
 t0=$SECONDS
 rc=0
 NLOG="$(mktemp)"
+# kokpit (18-health) için başlangıç işareti ve CANLI log:
+# çıktı hem tur dosyasına (NLOG) hem birikimli build.log'a anında yazılır,
+# böylece sağlık paneli "log X s önce" yerine gerçek ilerlemeyi görür.
+date +%s > "$HOME/a15-logs/build.start" 2>/dev/null || true
 for attempt in 1 2 3 4 5 6 7 8; do
     : > "$NLOG"
-    env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 | tee "$NLOG"
+    env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 \
+        | tee "$NLOG" | tee -a "$LOG"
     rc=${PIPESTATUS[0]}
-    cat "$NLOG" >> "$LOG"
     [ "$rc" -eq 0 ] && break
     # soong'un üretmesi gereken phony araç hedefi mi? (order-only, boş phony ile geçilir)
     # YALNIZ bu turun çıktısına bakılır (log birikimli; eski hatalar tekrar gösterilmesin)

@@ -135,7 +135,20 @@ render() {
     # 08 süreci yaşı
     local p8 el8=""
     p8="$(pgrep -f '08-wsl-build.sh' | head -1)"
-    [ -n "$p8" ] && el8="$(ps -o etime= -p "$p8" 2>/dev/null | tr -d ' ')"
+    if [ -n "$p8" ]; then
+        el8="$(ps -o etime= -p "$p8" 2>/dev/null | tr -d ' ')"
+    elif [ -f "$LOGDIR/build.start" ]; then
+        # 20-resume ile derlerken (08 yok) süre build.start'tan hesaplanır
+        local st nw
+        st="$(cat "$LOGDIR/build.start" 2>/dev/null)"
+        case "$st" in
+            ''|*[!0-9]*) ;;
+            *)
+                nw=$(date +%s)
+                el8="$(awk -v s=$(( nw - st )) 'BEGIN{printf "%02d:%02d:%02d", s/3600, (s%3600)/60, s%60}')"
+                ;;
+        esac
+    fi
 
     local eta eta_txt="—"
     eta="$(eta_minutes)"

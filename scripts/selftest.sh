@@ -229,5 +229,9 @@ grep -q 'önceki (hatalı) yamayı temizle' "$ROOT/scripts/28-repo-patch.py" && 
 
 grep -q "revisionId" "$ROOT/scripts/28-repo-patch.py" && ok "repo yaması revisionId fallback'li" || bad "revisionId fallback yok"
 
+grep -q 'build.start' "$ROOT/scripts/20-resume.sh" && ok "20-resume kokpit işareti yazıyor" || bad "build.start yok"
+grep -q 'tee -a "\$LOG"' "$ROOT/scripts/20-resume.sh" && ok "ninja çıktısı CANLI log'a yazılıyor" || bad "canlı log yok"
+grep -q 'build.start' "$ROOT/scripts/18-health.sh" && ok "health build.start'tan süre okur" || bad "health süre okumuyor"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
