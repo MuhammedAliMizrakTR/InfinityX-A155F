@@ -224,5 +224,8 @@ grep -q 'A15_REPO_SHIM' "$ROOT/scripts/25-repo-shim.sh" && ok "25-repo-shim ger�
 grep -q -- '--undo' "$ROOT/scripts/25-repo-shim.sh" && ok "25-repo-shim --undo" || bad "--undo yok"
 grep -q 'repo sarmalayıcı' "$ROOT/scripts/26-doctor.sh" && ok "doktor sarmalayıcıyı gösteriyor" || bad "doktor sarmalayıcı yok"
 
+grep -q 'obj = m.group(1)' "$ROOT/scripts/28-repo-patch.py" && ok "repo yaması değişken adını koddan okur" || bad "değişken adı sabit"
+grep -q 'önceki (hatalı) yamayı temizle' "$ROOT/scripts/28-repo-patch.py" && ok "repo yaması kendini onarır" || bad "onarım yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

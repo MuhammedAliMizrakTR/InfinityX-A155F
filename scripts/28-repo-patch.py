@@ -19,6 +19,7 @@ Kullanım:
 """
 import argparse
 import os
+import re
 import shutil
 import sys
 
@@ -27,26 +28,43 @@ TARGET_LINE = "ResolveCommit(git_refs.HEAD)"
 
 
 def patch_file(path, dry):
+    """Eksik worktree'de istisna atmayan sürümle değiştir.
+
+    Değişken adı koddan OKUNUR (repo sürümleri `p` / `project` kullanabiliyor):
+      value = p.work_git.ResolveCommit(git_refs.HEAD)   →  fallback: p.revision
+    Daha önce yamalanmış dosya önce YEDEKTEN geri alınır (eski/hatalı yamayı
+    temizlemek için) ve yeniden uygulanır.
+    """
+    bak = path + ".bak-a15"
+    # önceki (hatalı) yamayı temizle
+    if os.path.exists(bak):
+        try:
+            if MARK in open(path, errors="replace").read():
+                shutil.copy2(bak, path)
+        except OSError:
+            pass
     try:
         with open(path, errors="replace") as fh:
             lines = fh.readlines()
     except OSError as e:
         return ("err", f"{path}: {e}")
 
-    if any(MARK in l for l in lines):
+    if any(MARK in l for l in lines) and not os.path.exists(bak):
         return ("done", "zaten yamalı")
 
     out, hits = [], 0
+    obj_re = re.compile(r"([A-Za-z_]\w*)\.work_git\.ResolveCommit\(")
     for line in lines:
         stripped = line.strip()
-        if TARGET_LINE in stripped and stripped.startswith("value") and "=" in stripped:
+        m = obj_re.search(stripped)
+        if m and "=" in stripped:
+            obj = m.group(1)
             ind = len(line) - len(line.lstrip())
             pad = " " * ind
-            body = stripped
             out.append(f"{pad}try:  {MARK}\n")
-            out.append(f"{pad}    {body}\n")
+            out.append(f"{pad}    {stripped}\n")
             out.append(f"{pad}except Exception:\n")
-            out.append(f"{pad}    value = project.revision or ''  {MARK}\n")
+            out.append(f"{pad}    value = {obj}.revision or ''  {MARK}\n")
             hits += 1
         else:
             out.append(line)
@@ -58,7 +76,6 @@ def patch_file(path, dry):
     if dry:
         return ("dry", f"{rel}: {hits} satır yamalanacak")
 
-    bak = path + ".bak-a15"
     if not os.path.exists(bak):
         shutil.copy2(path, bak)
     tmp = path + ".tmp"
@@ -74,6 +91,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--undo", action="store_true")
     ap.add_argument("--check", action="store_true", help="yalnız durum")
+    ap.add_argument("--no-verify", action="store_true", help="repo manifest testini atla")
     a = ap.parse_args()
 
     base = os.path.join(a.src, ".repo", "repo")
@@ -134,6 +152,35 @@ def main():
     elif not changed and not a.dry_run:
         print("  ! hiçbir dosya değişmedi")
         return 1
+
+    # gerçek davranış testi: repo manifest gerçekten çalışıyor mu?
+    if not a.dry_run and not a.no_verify:
+        import subprocess, tempfile
+        repo_bin = None
+        for cand in (os.path.expanduser("~/bin/repo"), "/usr/local/bin/repo", "/usr/bin/repo"):
+            if os.path.exists(cand):
+                repo_bin = cand
+                break
+        if repo_bin:
+            with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as tf:
+                out_xml = tf.name
+            try:
+                r = subprocess.run([repo_bin, "manifest", "-o", out_xml],
+                                   cwd=a.src, capture_output=True, text=True, timeout=300)
+                if r.returncode == 0:
+                    sz = os.path.getsize(out_xml) if os.path.exists(out_xml) else 0
+                    print(f"  ✓ repo manifest ÇALIŞIYOR ({sz} bayt)")
+                else:
+                    tail = [l for l in (r.stderr or "").strip().splitlines() if l.strip()][-1:]
+                    print(f"  ✗ repo manifest hâlâ düşüyor: {tail[0][:140] if tail else 'rc=' + str(r.returncode)}")
+                    return 1
+            except subprocess.TimeoutExpired:
+                print("  ! doğrulama zaman aşımı (repo yavaş) — yama yine de uygulandı")
+            finally:
+                try:
+                    os.unlink(out_xml)
+                except OSError:
+                    pass
     return 0
 
 
