@@ -233,5 +233,10 @@ grep -q 'build.start' "$ROOT/scripts/20-resume.sh" && ok "20-resume kokpit işar
 grep -q 'tee -a "\$LOG"' "$ROOT/scripts/20-resume.sh" && ok "ninja çıktısı CANLI log'a yazılıyor" || bad "canlı log yok"
 grep -q 'build.start' "$ROOT/scripts/18-health.sh" && ok "health build.start'tan süre okur" || bad "health süre okumuyor"
 
+grep -q 'INTERVAL=1;' "$ROOT/scripts/18-health.sh" && ok "health varsayılan 1 sn" || bad "1 sn varsayılan yok"
+grep -q 'FORCE_REDRAW' "$ROOT/scripts/18-health.sh" && ok "health yerinde (diff) güncelleme" || bad "diff yok"
+grep -q 'nj_step()' "$ROOT/scripts/18-health.sh" && ok "health .ninja_log'dan canlı ilerleme" || bad "ninja_log ilerlemesi yok"
+grep -q 'local frame_ms' "$ROOT/scripts/18-health.sh" && bad "watch döngüsünde local var (hata)" || ok "watch döngüsü temiz"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

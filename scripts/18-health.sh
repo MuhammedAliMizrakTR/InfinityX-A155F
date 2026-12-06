@@ -2,8 +2,8 @@
 # 18-health.sh — derleme kokpiti: faz · % · ETA · CPU · RAM/swap · out · uyarılar
 #
 #   bash scripts/18-health.sh              # tek seferlik detaylı rapor
-#   bash scripts/18-health.sh -w           # 30 sn'de bir yenile (Ctrl+C ile çık)
-#   bash scripts/18-health.sh -w 10        # 10 sn'de bir
+#   bash scripts/18-health.sh -w           # saniyede bir, yerinde güncelleme (Ctrl+C ile çık)
+#   bash scripts/18-health.sh -w 5         # 5 sn'de bir
 #   bash scripts/18-health.sh --json       # tek satır JSON (script'ler için)
 #
 # ETA yöntemi: /tmp/a15-health.state içinde (zaman, yüzde, out-bayt) örnekleri
@@ -15,7 +15,7 @@ SRC="${SRC:-$HOME/infinity-x}"
 LOGDIR="${LOGDIR:-$HOME/a15-logs}"
 LOG="${LOG:-$LOGDIR/build.log}"
 STATE="${STATE:-/tmp/a15-health.state}"
-WATCH=0; INTERVAL=30; JSON=0
+WATCH=0; INTERVAL=1; JSON=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -67,8 +67,26 @@ last_progress() {
     printf '%s' "$l"
 }
 kati_seen() { grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && echo 1 || echo 0; }
-pct_now()   { last_progress | grep -oE '[0-9]+%' | tr -d '%'; }
-step_now()  { last_progress | grep -oE '[0-9]+/[0-9]+' | tail -1; }
+nj_step()   { local f="$SRC/out/.ninja_log"; [ -s "$f" ] && echo $(( $(wc -l < "$f") - 1 )); }
+nj_total()  { grep -aoE '\[[0-9]+/[0-9]+\]' "$LOG" 2>/dev/null | tail -1 | grep -oE '/[0-9]+' | tr -d '/'; }
+# log canlı değilse (eski 20-resume sürümü tur sonunda yazıyordu) ilerleme
+# out/.ninja_log'dan okunur: ninja her tamamlanan hedefi oraya ANINDA yazar.
+pct_now() {
+    local age st tot
+    age="$(log_age)"; st="$(nj_step)"; tot="$(nj_total)"
+    if [ "${age:-0}" -gt 120 ] && [ -n "$st" ] && [ -n "$tot" ] && [ "$tot" -gt 0 ]; then
+        echo $(( st * 100 / tot )); return
+    fi
+    last_progress | grep -oE '[0-9]+%' | tr -d '%'
+}
+step_now()  {
+    local age st tot
+    age="$(log_age)"; st="$(nj_step)"; tot="$(nj_total)"
+    if [ "${age:-0}" -gt 120 ] && [ -n "$st" ] && [ -n "$tot" ] && [ "$tot" -gt 0 ]; then
+        echo "$st/$tot"; return
+    fi
+    last_progress | grep -oE '[0-9]+/[0-9]+' | tail -1
+}
 out_bytes() { du -sb "$SRC/out" 2>/dev/null | cut -f1; }
 swap_gb()   { free -g | awk '/Swap:/{print $2}'; }
 swap_used() { free -g | awk '/Swap:/{print $3}'; }
@@ -104,21 +122,25 @@ phase() {
 }
 
 # ── ETA ────────────────────────────────────────────────────────────────────
+# 1 sn'lik örneklerde "önceki örnek" çok yakın olacağı için referans, en az
+# 45 sn eski EN YENİ örnektir (yoksa en eski örnek). Böylece tahmin titreşmez.
 eta_minutes() {
-    local now p out prev_p prev_t prev_out
+    local now p out ref_t ref_p dt dp
     now=$(date +%s); p="$(pct_now)"; out="$(out_bytes)"; out="${out:-0}"
     [ -z "$p" ] && { echo ""; return; }
     mkdir -p "$(dirname "$STATE")" 2>/dev/null || true
-    # geçmiş örnekler: t:p:out  (son 60 satır tutulur)
-    prev=$(tail -1 "$STATE" 2>/dev/null)
     printf '%s:%s:%s\n' "$now" "$p" "$out" >> "$STATE" 2>/dev/null
-    tail -n 60 "$STATE" > "$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE" 2>/dev/null
-    [ -z "$prev" ] && { echo ""; return; }
-    prev_t="${prev%%:*}"; prev="$(echo "$prev" | cut -d: -f2-)"; prev_p="${prev%%:*}"
-    local dt=$(( now - prev_t ))
-    [ "$dt" -lt 20 ] && { echo ""; return; }        # çok erken
-    local dp=$(( p - prev_p ))
-    [ "$dp" -le 0 ] && { echo ""; return; }         # ilerleme yok → tahmin yok
+    tail -n 300 "$STATE" > "$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE" 2>/dev/null
+
+    read -r ref_t ref_p < <(awk -F: -v now="$now" '
+        { if (n==0) { ft=$1; fp=$2 } n++
+          if ($1 <= now-45 && $1 >= bt) { bt=$1; bp=$2 } }
+        END { if (bt>0) print bt, bp; else if (n>0) print ft, fp }' "$STATE" 2>/dev/null)
+    [ -z "${ref_t:-}" ] && { echo ""; return; }
+
+    dt=$(( now - ref_t )); dp=$(( p - ${ref_p:-0} ))
+    [ "$dt" -lt 30 ] && { echo ""; return; }      # yeterli zaman geçmedi
+    [ "$dp" -le 0 ] && { echo ""; return; }        # ilerleme yok → tahmin yok
     echo $(( (100 - p) * dt / dp / 60 ))
 }
 
@@ -161,7 +183,10 @@ render() {
     fi
 
     printf '%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$CYA" "$R"
-    printf ' %sA15 DERLEME KOKPİTİ%s   %s\n' "$B" "$R" "$(date '+%F %T')"
+    local spin="⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+    local sp="${spin:$(( ${FRAME:-0} % 10 )):1}"
+    [ "$WATCH" = "1" ] || sp="·"
+    printf ' %sA15 DERLEME KOKPİTİ%s  %s%s%s  %s\n' "$B" "$R" "$DIM" "$sp" "$R" "$(date '+%F %T')"
     printf '%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$CYA" "$R"
 
     # 1) FAZ
@@ -276,16 +301,58 @@ render() {
     fi
     [ "$alerts" -eq 0 ] && printf '   %s✓ uyarı yok%s\n' "$GRN" "$R"
 
-    printf '\n %s%s%s\n\n' "$DIM" "izleme: 18-health.sh -w 30   ·   ham log: tail -f $LOG" "$R"
+    local hint="izleme: 18-health.sh -w $INTERVAL (Ctrl+C)   ·   ham log: tail -f $LOG"
+    [ "$WATCH" = "1" ] && hint="CANLI · ${INTERVAL}s   ·   çıkış Ctrl+C   ·   ham log: tail -f $LOG"
+    printf '\n %s%s%s\n\n' "$DIM" "$hint" "$R"
 }
 
 if [ "$WATCH" = "1" ]; then
-    trap 'echo; exit 0' INT
-    while :; do
-        [ -t 1 ] && clear
-        render
-        sleep "$INTERVAL"
-    done
+    FRAME=0
+    if [ -t 1 ] || [ "${A15_FORCE_TTY:-0}" = "1" ]; then
+        # ── yerinde (diff) güncelleme: tam ekran silme YOK, sadece değişen satırlar
+        PREV=(); FIRST=1; FORCE_REDRAW=0
+        printf '\033[?25l'                                  # imleç gizle (titremesin)
+        trap 'printf "\033[?25h"; printf "\033[%d;1H\n" "$(( ${#PREV[@]} + 1 ))"; exit 0' INT TERM
+        trap 'FORCE_REDRAW=1' WINCH                          # pencere boyutu değişti → tam çiz
+        while :; do
+            frame_ms=$(( $(date +%s%N) / 1000000 ))
+            mapfile -t CUR < <(render)
+            if [ "$FIRST" = "1" ] || [ "$FORCE_REDRAW" = "1" ]; then
+                printf '\033[2J\033[H'                          # yalnız ilk karede temizle
+                printf '%s\n' "${CUR[@]}"
+                FIRST=0; FORCE_REDRAW=0
+            else
+                local_i=0
+                for line in "${CUR[@]}"; do
+                    if [ "$line" != "${PREV[local_i]:-}" ]; then
+                        printf '\033[%d;1H\033[2K%s' "$(( local_i + 1 ))" "$line"   # satıra git, temizle, yaz
+                    fi
+                    local_i=$(( local_i + 1 ))
+                done
+                # önceki kare daha uzunsa artık satırları sil
+                for (( j = ${#CUR[@]}; j < ${#PREV[@]}; j++ )); do
+                    printf '\033[%d;1H\033[2K' "$(( j + 1 ))"
+                done
+                printf '\033[%d;1H' "${#CUR[@]}"
+            fi
+            rows="$(tput lines 2>/dev/null || echo 40)"
+            [ "${#CUR[@]}" -ge "$rows" ] && FIRST=1    # sığmıyorsa tam çiz (kaydırma önlenir)
+            PREV=("${CUR[@]}")
+            FRAME=$(( FRAME + 1 ))
+            # 1 sn kadans: render süresi (cpu_sample 1 sn bekler) düşülür
+            spent=$(( $(date +%s%N) / 1000000 - frame_ms ))
+            wait_ms=$(( INTERVAL * 1000 - spent ))
+            [ "$wait_ms" -lt 200 ] && wait_ms=200
+            awk -v ms="$wait_ms" 'BEGIN{ printf "%.2f", ms/1000 }' | xargs sleep
+        done
+    else
+        # boru/log'a yazılıyorsa ANSI yok: düz aralıklı çıktı
+        trap 'exit 0' INT
+        while :; do
+            render; FRAME=$(( ${FRAME:-0} + 1 ))
+            sleep "$INTERVAL"
+        done
+    fi
 else
     render
 fi
