@@ -15,10 +15,11 @@ SRC="${SRC:-$HOME/infinity-x}"
 LOGDIR="${LOGDIR:-$HOME/a15-logs}"
 LOG="${LOG:-$LOGDIR/build.log}"
 STATE="${STATE:-/tmp/a15-health.state}"
-WATCH=0; INTERVAL=1; JSON=0
+WATCH=0; INTERVAL=1; JSON=0; LITE=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --lite) LITE=1; shift ;;
         -w|--watch) WATCH=1; [[ "${2:-}" =~ ^[0-9]+$ ]] && { INTERVAL="$2"; shift; }; shift ;;
         --json)     JSON=1; shift ;;
         -h|--help)  sed -n '2,14p' "$0"; exit 0 ;;
@@ -58,10 +59,10 @@ log_age() { [ -s "$LOG" ] && echo $(( $(date +%s) - $(stat -c %Y "$LOG") )) || e
 #   ninja      : "[23871/70214]"   (20-resume.sh bu biçimi üretir)
 last_progress() {
     local l
-    l="$(grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' "$LOG" 2>/dev/null \
+    l="$(tail -n 4000 "$LOG" 2>/dev/null | grep -oE '\[ *[0-9]+% [0-9]+/[0-9]+\]' 2>/dev/null \
          | awk '{ d=$NF; sub(/\]/,"",d); split(d,p,"/"); if (p[2]+0 >= 1000) print }' | tail -1)"
     if [ -z "$l" ]; then
-        l="$(grep -oE '\[[0-9]+/[0-9]+\]' "$LOG" 2>/dev/null \
+        l="$(tail -n 4000 "$LOG" 2>/dev/null | grep -oE '\[[0-9]+/[0-9]+\]' 2>/dev/null \
              | awk '{ d=$0; gsub(/[\[\]]/,"",d); split(d,p,"/"); if (p[2]+0 >= 1000) last=sprintf("[ %d%% %s]", p[1]*100/p[2], d) } END{ if (last!="") print last }')"
     fi
     printf '%s' "$l"
@@ -87,25 +88,67 @@ step_now()  {
     fi
     last_progress | grep -oE '[0-9]+/[0-9]+' | tail -1
 }
-out_bytes() { du -sb "$SRC/out" 2>/dev/null | cut -f1; }
+out_bytes() {
+    # `du -sb out/` on binlerce dosyada saniyeler sürer → ASLA senkron çalıştırma.
+    # Arka planda en fazla 2 dakikada bir yenilenir; render her zaman önbelleği okur.
+    local cache="$LOGDIR/.health-out" now t b
+    now=$(date +%s)
+    if [ -s "$cache" ]; then IFS=: read -r t b < "$cache"; fi
+    case "${t:-}" in ''|*[!0-9]*) t=0 ;; esac
+    case "${b:-}" in ''|*[!0-9]*) b=0 ;; esac
+    if [ "${LITE:-0}" != "1" ] && [ $(( now - t )) -ge 120 ]; then
+        local lk="$cache.lock" lk_age
+        lk_age=$(( now - $(stat -c %Y "$lk" 2>/dev/null || echo 0) ))
+        if [ ! -e "$lk" ] || [ "$lk_age" -ge 300 ]; then
+            : > "$lk" 2>/dev/null || true
+            ( du -sb "$SRC/out" 2>/dev/null | cut -f1 > "$cache.tmp" \
+              && printf '%s:%s
+' "$(date +%s)" "$(cat "$cache.tmp" 2>/dev/null || echo 0)" > "$cache" ) &
+            rm -f "$cache.tmp"
+        fi
+    fi
+    [ -e "$cache.lock" ] && [ $(( now - $(stat -c %Y "$cache.lock" 2>/dev/null || echo 0) )) -gt 240 ] && rm -f "$cache.lock"
+    echo "$b"
+}
 swap_gb()   { free -g | awk '/Swap:/{print $2}'; }
 swap_used() { free -g | awk '/Swap:/{print $3}'; }
 mem_avail() { awk '/MemAvailable/{printf "%d", $2/1048576}' /proc/meminfo; }
 mem_total() { awk '/MemTotal/{printf "%d", $2/1048576}' /proc/meminfo; }
 disk_gb()   { df -BG --output=avail "$HOME" | tail -1 | tr -dc '0-9'; }
-stall_cnt() { awk '/memory stall/{n++} END{printf "%d", n+0}' "$LOG" 2>/dev/null; }
+stall_cnt() {
+    local f="$LOGDIR/.health-stall" now t n
+    now=$(date +%s)
+    if [ -s "$f" ]; then IFS=: read -r t n < "$f"; fi
+    case "${t:-}" in ''|*[!0-9]*) t=0 ;; esac
+    case "${n:-}" in ''|*[!0-9]*) n=0 ;; esac
+    if [ $(( now - t )) -ge 20 ]; then
+        n=$(tail -n 3000 "$LOG" 2>/dev/null | grep -c 'memory stall')
+        printf '%s:%s
+' "$now" "$n" > "$f" 2>/dev/null || true
+    fi
+    echo "$n"
+}
 stall_last(){ grep -oE 'memory stall [0-9.]+[a-z]*s/s' "$LOG" 2>/dev/null | tail -1 | sed 's/memory stall //'; }
-oom_cnt()   { dmesg 2>/dev/null | awk '/Out of memory: Killed process/{n++} END{printf "%d", n+0}'; }
+oom_cnt() {
+    local f="$LOGDIR/.health-oom" now t n
+    now=$(date +%s)
+    if [ -s "$f" ]; then IFS=: read -r t n < "$f"; fi
+    case "${t:-}" in ''|*[!0-9]*) t=0 ;; esac
+    case "${n:-}" in ''|*[!0-9]*) n=0 ;; esac
+    if [ $(( now - t )) -ge 60 ]; then
+        n=$(dmesg 2>/dev/null | grep -c 'Out of memory: Killed process' || echo 0)
+        printf '%s:%s\n' "$now" "$n" > "$f" 2>/dev/null || true
+    fi
+    echo "$n"
+}
 
-cpu_sample() {  # 1 sn'lik örnek → toplam CPU %
-    # /proc/stat "cpu" satırı: user nice system idle iowait irq softirq steal guest guest_nice
-    # idle = 5. alan; toplam = user..steal (guest'ler zaten user/nice içinde sayılır)
-    local idle1 tot1 idle2 tot2
-    read -r idle1 tot1 < <(awk '/^cpu /{print $5, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
-    sleep 1
-    read -r idle2 tot2 < <(awk '/^cpu /{print $5, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
-    local dt=$(( tot2 - tot1 )) di=$(( idle2 - idle1 ))
-    [ "$dt" -le 0 ] && { echo 0; return; }
+cpu_sample() {  # önceki kareye göre /proc/stat farkı — BEKLEMEZ (sleep yok)
+    local f="$LOGDIR/.health-cpu" idle tot p_idle p_tot dt di
+    read -r idle tot < <(awk '/^cpu /{print $5, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat)
+    [ -s "$f" ] && read -r p_idle p_tot < "$f"
+    printf '%s %s\n' "$idle" "$tot" > "$f" 2>/dev/null || true
+    dt=$(( tot - ${p_tot:-$tot} )); di=$(( idle - ${p_idle:-$idle} ))
+    if [ "$dt" -le 0 ]; then echo 0; return; fi
     echo $(( (dt - di) * 100 / dt ))
 }
 
@@ -249,8 +292,10 @@ render() {
             NR==1{t0=$1;o0=$3} {t1=$1;o1=$3}
             END{ if (t1>t0 && t1-t0>60) printf "  (%.0f MB/dk)", (o1-o0)/1048576/((t1-t0)/60) }' "$STATE" 2>/dev/null)
     fi
-    printf '   OOM      %s%s%s   ·   out %s MB%s\n' \
-        "$([ "$ow" -gt 0 ] && echo "$RED" || echo "$GRN")" "$ow" "$R" "$outmb" "$rate_txt"
+    local out_note=""
+    [ "${outb:-0}" -eq 0 ] && out_note=" ${DIM}(ölçülüyor… arka planda)${R}"
+    printf '   OOM      %s%s%s   ·   out %s MB%s%s\n' \
+        "$([ "$ow" -gt 0 ] && echo "$RED" || echo "$GRN")" "$ow" "$R" "$outmb" "$rate_txt" "$out_note"
 
     # 3) SÜREÇLER
     printf '\n %sSÜREÇLER%s\n' "$B" "$R"
@@ -303,6 +348,7 @@ render() {
 
     local hint="izleme: 18-health.sh -w $INTERVAL (Ctrl+C)   ·   ham log: tail -f $LOG"
     [ "$WATCH" = "1" ] && hint="CANLI · ${INTERVAL}s   ·   çıkış Ctrl+C   ·   ham log: tail -f $LOG"
+    [ "${LAST_MS:-0}" -gt 400 ] && hint="$hint   ·   kare ${LAST_MS}ms"
     printf '\n %s%s%s\n\n' "$DIM" "$hint" "$R"
 }
 
@@ -339,6 +385,7 @@ if [ "$WATCH" = "1" ]; then
             [ "${#CUR[@]}" -ge "$rows" ] && FIRST=1    # sığmıyorsa tam çiz (kaydırma önlenir)
             PREV=("${CUR[@]}")
             FRAME=$(( FRAME + 1 ))
+            LAST_MS=$(( $(date +%s%N) / 1000000 - frame_ms ))
             # 1 sn kadans: render süresi (cpu_sample 1 sn bekler) düşülür
             spent=$(( $(date +%s%N) / 1000000 - frame_ms ))
             wait_ms=$(( INTERVAL * 1000 - spent ))

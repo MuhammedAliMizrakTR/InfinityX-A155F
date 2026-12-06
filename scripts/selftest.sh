@@ -238,5 +238,9 @@ grep -q 'FORCE_REDRAW' "$ROOT/scripts/18-health.sh" && ok "health yerinde (diff)
 grep -q 'nj_step()' "$ROOT/scripts/18-health.sh" && ok "health .ninja_log'dan canlı ilerleme" || bad "ninja_log ilerlemesi yok"
 grep -q 'local frame_ms' "$ROOT/scripts/18-health.sh" && bad "watch döngüsünde local var (hata)" || ok "watch döngüsü temiz"
 
+grep -q '.health-out' "$ROOT/scripts/18-health.sh" && ok "health du'yu önbelleğe alıyor" || bad "du önbelleği yok"
+grep -q 'sleep 1$' "$ROOT/scripts/18-health.sh" && bad "health içinde sleep 1 var (donma)" || ok "health içinde bekleyen sleep yok"
+grep -q '.health-cpu' "$ROOT/scripts/18-health.sh" && ok "CPU ölçümü beklemesiz" || bad "CPU beklemesiz değil"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
