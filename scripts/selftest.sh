@@ -227,5 +227,7 @@ grep -q 'repo sarmalayıcı' "$ROOT/scripts/26-doctor.sh" && ok "doktor sarmalay
 grep -q 'obj = m.group(1)' "$ROOT/scripts/28-repo-patch.py" && ok "repo yaması değişken adını koddan okur" || bad "değişken adı sabit"
 grep -q 'önceki (hatalı) yamayı temizle' "$ROOT/scripts/28-repo-patch.py" && ok "repo yaması kendini onarır" || bad "onarım yok"
 
+grep -q "revisionId" "$ROOT/scripts/28-repo-patch.py" && ok "repo yaması revisionId fallback'li" || bad "revisionId fallback yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

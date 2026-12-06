@@ -64,7 +64,12 @@ def patch_file(path, dry):
             out.append(f"{pad}try:  {MARK}\n")
             out.append(f"{pad}    {stripped}\n")
             out.append(f"{pad}except Exception:\n")
-            out.append(f"{pad}    value = {obj}.revision or ''  {MARK}\n")
+            out.append(f"{pad}    try:  {MARK}\n")
+            # Project nesnesinde `revision` YOK, `revisionId` var; hangisi varsa o.
+            out.append(f"{pad}        value = (getattr({obj}, 'revisionId', None)\n")
+            out.append(f"{pad}                 or getattr({obj}, 'revision', None) or '')  {MARK}\n")
+            out.append(f"{pad}    except Exception:\n")
+            out.append(f"{pad}        value = ''\n")
             hits += 1
         else:
             out.append(line)
