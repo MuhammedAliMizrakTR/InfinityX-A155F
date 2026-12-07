@@ -140,3 +140,55 @@ Ansible/CLI ile kurulum uzun; pratikte **Plan A'nın $300 kredisi bitince** yede
 | `pd-standard` (HDD) kullanmak | `pd-ssd` seç; yoksa derleme 2× yavaş |
 | sync sırasında bağlantı kopması | `tmux new -s a15` içinde çalıştır |
 | $300 kredi bitmesi | ~50 derleme sonrası; `gcloud billing` ile izle |
+
+---
+
+# Ek: GitHub Student Developer Pack (onaylandı → 72 saat sonra aktif)
+
+Öğrenci doğrulaması geçtiyse sırayla **şunları** al; bu iş için değerli olan ikisi:
+
+## 1) DigitalOcean $200 — ilk tercih
+
+`github.com/settings/education/benefits` → DigitalOcean → "Get access" → hesap bağla.
+
+| Ayar | Değer | Not |
+|---|---|---|
+| Droplet | **General Purpose · 8 vCPU / 32 GB** | g-8vcpu-32gb |
+| Disk | 256 GB dahili + **250 GB volume** | toplam ~500 GB |
+| Bölge | **Frankfurt (fra1)** veya Amsterdam | İstanbul'a yakın |
+| OS | Ubuntu 24.04 LTS | |
+
+> DO'da 8 vCPU/32 GB droplet ≈ **$0.95/saat** (krediden). 4 saatlik tam iş ≈ $4.
+
+## 2) Azure $100 — yedek
+
+Azure for Students: B16ms (16 vCPU / 64 GB), geçici disk ~600 GB.
+`out/`'u geçici diske koy (kalıcı disk kotası düşük):
+
+```bash
+export OUT_DIR=/mnt/out
+```
+
+## 3) Diğerleri (bu iş için gereksiz ama al)
+
+- JetBrains ürünleri (1 yıl)
+- Namecheap domain (1 yıl)
+- MongoDB Atlas kredisi
+- Copilot (doğrulandıysa)
+
+## Kredi gelince tek komut
+
+```bash
+ssh root@<IP>
+git clone -b arena/d8424e6a-infinityx-a155f \
+  https://github.com/MuhammedAliMizrakTR/InfinityX-A155F a15-kit
+cd a15-kit
+bash scripts/40-cloud-vm.sh --check && bash scripts/40-cloud-vm.sh --deps
+nohup bash -c 'bash scripts/08-wsl-build.sh --sync --blobs --build --package' > ~/b.log 2>&1 &
+tail -f ~/b.log
+```
+
+## Kredi bitmeden / süresi dolmadan
+
+- Çıktıyı **indir** (`scp`), sonra Droplet'i **destroy** et.
+- `out/`'u saklamak istiyorsan Droplet'i "power off" yeterli (disk ücreti devam eder ama az).

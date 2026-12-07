@@ -292,5 +292,7 @@ echo "$JOBS/$N"')
 [ -x "$ROOT/scripts/40-cloud-vm.sh" ] && ok "40-cloud-vm var" || bad "bulut kurulum betiği yok"
 [ -f "$ROOT/docs/16-BULUT.md" ] && ok "bulut rehberi var" || bad "bulut rehberi yok"
 
+grep -q 'Student Developer Pack' "$ROOT/docs/16-BULUT.md" && ok "öğrenci kredisi bölümü var" || bad "öğrenci bölümü yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
