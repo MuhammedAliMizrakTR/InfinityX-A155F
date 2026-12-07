@@ -272,5 +272,9 @@ grep -q 'ilerleme yok' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü takıl
 grep -q "grep -c 'Out of memory: Killed process')" "$ROOT/scripts/18-health.sh" && ok "OOM sayacı tek değer (integer bug yok)" || bad "OOM sayacı hâlâ çift değer üretiyor"
 grep -q 'health-step-max' "$ROOT/scripts/18-health.sh" && ok "ilerleme yüzdesi geri sarmıyor (yüksek damga)" || bad "yüksek damga yok"
 
+[ -x "$ROOT/scripts/35-dexpreopt-fix.sh" ] && ok "35-dexpreopt-fix var" || bad "dexpreopt onarımı yok"
+grep -q 'dexpreopt)' "$ROOT/scripts/20-resume.sh" && grep -q 'Dex2oat failed to compile' "$ROOT/scripts/33-triage.py" && ok "dexpreopt hatası otomatik onarılır" || bad "dexpreopt onarımı bağlı değil"
+grep -q 'outb:-0}" -gt 0' "$ROOT/scripts/18-health.sh" && ok "panel negatif hız göstermez" || bad "negatif hız koruması yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

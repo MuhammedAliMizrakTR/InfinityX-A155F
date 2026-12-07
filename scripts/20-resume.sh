@@ -488,6 +488,16 @@ while [ "$ROUND" -lt 12 ]; do
                 esac ;;
             repo-patch)
                 python3 "$KIT_REPO/scripts/28-repo-patch.py" --src "$SRC" 2>&1 | sed 's/^/   /' && applied=1 ;;
+            dexpreopt)
+                if [ -e "$HOME/a15-logs/.dexpreopt-clean-tried" ]; then
+                    warn "dexpreopt ikinci kez düştü → kapatılıyor (cihaz açılışta yapar)"
+                    bash "$KIT_REPO/scripts/35-dexpreopt-fix.sh" --src "$SRC" --off 2>&1 | sed 's/^/   /' \
+                        && { applied=1; NEED_KATI=1; }
+                else
+                    warn "dexpreopt: bayat boot image çıktıları siliniyor"
+                    bash "$KIT_REPO/scripts/35-dexpreopt-fix.sh" --src "$SRC" --clean 2>&1 | sed 's/^/   /' \
+                        && { touch "$HOME/a15-logs/.dexpreopt-clean-tried"; applied=1; }
+                fi ;;
             phony)
                 echo "build ${k1}: phony" >> "$STUBS"
                 grep -q "^include $STUBS" "$COMBINED" || echo "include $STUBS" >> "$COMBINED"

@@ -359,7 +359,7 @@ render() {
     printf '   DISK     %s GB boş   ·   %sstall%s %s kez (son: %s)\n' \
         "$dis" "$B" "$R" "$on" "$(stall_last)"
     local rate_txt=""
-    if [ -s "$STATE" ]; then
+    if [ -s "$STATE" ] && [ "${outb:-0}" -gt 0 ]; then
         rate_txt=$(awk -F: -v outb="$outb" '
             NR==1{t0=$1;o0=$3} {t1=$1;o1=$3}
             END{ if (t1>t0 && t1-t0>60) printf "  (%.0f MB/dk)", (o1-o0)/1048576/((t1-t0)/60) }' "$STATE" 2>/dev/null)

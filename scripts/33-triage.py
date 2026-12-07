@@ -26,6 +26,7 @@ ERROR_RE = re.compile(r"^ninja: error:\s*(.+?)\s*$")
 
 CLASSES = [
     # (ad, regex, açıklama)
+    ("dexpreopt", re.compile(r"Dex2oat failed to compile a boot image|Failed to write ELF file|dex2oat\.cc:\d+:")),
     ("phony", re.compile(r"ninja: error: '(hostTool-[^']*-deps)', needed by")),
     ("avb-footer", re.compile(r"Adding hash_footer failed|exceeds maximum image size")),
     ("partsize", re.compile(r"Partition size of (\d+) is not a multiple of the image block size (\d+)")),
@@ -79,6 +80,8 @@ def classify(block):
         m = rx.search(text)
         if not m:
             continue
+        if name == "dexpreopt":
+            return ("FIX", "dexpreopt", "", "", edge, name)
         if name == "phony":
             return ("FIX", "phony", m.group(1), "", edge, name)
         if name == "avb-footer":
