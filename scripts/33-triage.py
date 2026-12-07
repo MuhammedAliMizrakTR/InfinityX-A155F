@@ -26,6 +26,8 @@ ERROR_RE = re.compile(r"^ninja: error:\s*(.+?)\s*$")
 
 CLASSES = [
     # (ad, regex, açıklama)
+    ("simguard", re.compile(r"apps/SimGuard/.*?error:|simguard/.*?\.java:\d+: error:")),
+    ("mkdir-dest", re.compile(r"cannot create (?:regular )?file '([^']+)': No such file or directory")),
     ("dexpreopt", re.compile(r"Dex2oat failed to compile a boot image|Failed to write ELF file|dex2oat\.cc:\d+:")),
     ("phony", re.compile(r"ninja: error: '(hostTool-[^']*-deps)', needed by")),
     ("avb-footer", re.compile(r"Adding hash_footer failed|exceeds maximum image size")),
@@ -80,6 +82,10 @@ def classify(block):
         m = rx.search(text)
         if not m:
             continue
+        if name == "simguard":
+            return ("FIX", "simguard", "", "", edge, name)
+        if name == "mkdir-dest":
+            return ("FIX", "mkdir-dest", m.group(1), "", edge, name)
         if name == "dexpreopt":
             return ("FIX", "dexpreopt", "", "", edge, name)
         if name == "phony":
@@ -105,6 +111,7 @@ def main():
     ap.add_argument("--log", required=True)
     ap.add_argument("--max", type=int, default=60)
     ap.add_argument("--summary", action="store_true", help="insan okur özet")
+    ap.add_argument("--detail", action="store_true", help="her kenar için hata metni")
     a = ap.parse_args()
 
     try:
@@ -119,6 +126,25 @@ def main():
         return 1  # hata bloğu yok
 
     rows = [classify(b) for b in blocks]
+
+    if a.detail:
+        for b, r in zip(blocks, rows):
+            kind, name, k1, k2, edge, cls = r
+            print(f"### {edge}")
+            print(f"    sınıf: {cls}  ({kind})")
+            shown = 0
+            for ln in b["text"]:
+                t = ln.strip()
+                if not t or "ninja: Entering" in t or t.startswith("["):
+                    continue
+                print(f"    {t[:200]}")
+                shown += 1
+                if shown >= 8:
+                    break
+            if shown == 0:
+                print("    (hata metni log'da yok — komutun kendi çıktısına bak)")
+            print()
+        return 0
 
     if a.summary:
         from collections import Counter

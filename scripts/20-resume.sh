@@ -488,6 +488,23 @@ while [ "$ROUND" -lt 12 ]; do
                 esac ;;
             repo-patch)
                 python3 "$KIT_REPO/scripts/28-repo-patch.py" --src "$SRC" 2>&1 | sed 's/^/   /' && applied=1 ;;
+            mkdir-dest)
+                # hedef dizin yok (cp: cannot create regular file ...) → oluştur
+                if [ -n "${k1:-}" ]; then
+                    mkdir -p "$SRC/$(dirname "$k1")" && { ok "dizin oluşturuldu: $(dirname "$k1")"; applied=1; }
+                fi ;;
+            simguard)
+                # kendi test uygulamamız; javac hatası ROM'u kilitlemesin → üründen çıkar
+                sg=""
+                sg=$(grep -rl 'SimGuard' "$SRC/device/samsung/a15" --include='*.mk' 2>/dev/null | head -1)
+                if [ -n "$sg" ]; then
+                    [ -f "$sg.bak-simguard" ] || cp "$sg" "$sg.bak-simguard"
+                    sed -i 's/\([[:space:]]\)SimGuard\b/\1/' "$sg"
+                    warn "SimGuard üründen çıkarıldı (javac hatası) · yedek: $sg.bak-simguard"
+                    applied=1; NEED_KATI=1
+                else
+                    warn "SimGuard .mk bulunamadı (atlandı)"
+                fi ;;
             dexpreopt)
                 if [ -e "$HOME/a15-logs/.dexpreopt-clean-tried" ]; then
                     warn "dexpreopt ikinci kez düştü → kapatılıyor (cihaz açılışta yapar)"
@@ -513,6 +530,7 @@ while [ "$ROUND" -lt 12 ]; do
 
     # çözülemeyenler: kaydet, ATLA, raporla
     printf '%s\n' "$TRI" | awk -F'\t' '$1=="SKIP" {print $2"\t"$5}' > "$UNRES"
+    python3 "$TRIAGE" --log "$NLOG" --detail > "$HOME/a15-logs/unresolved-detail.txt" 2>/dev/null || true
     warn "otomatik çözülemeyen $(wc -l < "$UNRES") hedef → ATLANDI (bağımsız işler derlendi)"
     break
 done

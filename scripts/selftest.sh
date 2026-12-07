@@ -276,5 +276,9 @@ grep -q 'health-step-max' "$ROOT/scripts/18-health.sh" && ok "ilerleme yüzdesi 
 grep -q 'dexpreopt)' "$ROOT/scripts/20-resume.sh" && grep -q 'Dex2oat failed to compile' "$ROOT/scripts/33-triage.py" && ok "dexpreopt hatası otomatik onarılır" || bad "dexpreopt onarımı bağlı değil"
 grep -q 'outb:-0}" -gt 0' "$ROOT/scripts/18-health.sh" && ok "panel negatif hız göstermez" || bad "negatif hız koruması yok"
 
+grep -q 'mkdir-dest)' "$ROOT/scripts/20-resume.sh" && ok "eksik hedef dizini otomatik oluşur" || bad "mkdir-dest onarımı yok"
+grep -q 'simguard)' "$ROOT/scripts/20-resume.sh" && ok "SimGuard javac hatası ROM'u kilitlemez" || bad "simguard onarımı yok"
+grep -q '\-\-detail' "$ROOT/scripts/33-triage.py" && ok "triage hata metnini yazdırır (--detail)" || bad "--detail yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
