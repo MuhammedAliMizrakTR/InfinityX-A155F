@@ -243,22 +243,28 @@ grep -q 'sleep 1$' "$ROOT/scripts/18-health.sh" && bad "health içinde sleep 1 v
 grep -q '.health-cpu' "$ROOT/scripts/18-health.sh" && ok "CPU ölçümü beklemesiz" || bad "CPU beklemesiz değil"
 
 [ -x "$ROOT/scripts/30-build-lfi-bind.sh" ] && ok "30-build-lfi-bind var" || bad "lfi-bind betiği yok"
-grep -q 'not found' "$ROOT/scripts/20-resume.sh" && ok "20-resume eksik host aracını yakalıyor" || bad "host aracı yakalama yok"
+grep -q 'hosttool)' "$ROOT/scripts/20-resume.sh" && ok "20-resume eksik host aracını onarıyor" || bad "host aracı onarımı yok"
 grep -q 'GOPROXY=off' "$ROOT/scripts/30-build-lfi-bind.sh" && ok "lfi-bind çevrimdışı derleniyor" || bad "GOPROXY kapalı değil"
 
 grep -q 'graph_total()' "$ROOT/scripts/18-health.sh" && ok "health paydayı grafikten sayıyor" || bad "grafik paydası yok"
 grep -q 'bu koşu' "$ROOT/scripts/18-health.sh" && ok "health bu koşu/toplam ayrımını gösteriyor" || bad "koşu ayrımı yok"
 
 [ -x "$ROOT/scripts/31-partition-size.py" ] && ok "31-partition-size var" || bad "parts size betiği yok"
-grep -q 'multiple of the image block size' "$ROOT/scripts/20-resume.sh" && ok "20-resume bölüm boyutunu hizalıyor" || bad "bölüm boyutu onarımı yok"
+grep -q 'partsize)' "$ROOT/scripts/20-resume.sh" && grep -q 'multiple of the image block size' "$ROOT/scripts/33-triage.py" && ok "20-resume bölüm boyutunu hizalıyor" || bad "bölüm boyutu onarımı yok"
 grep -q 'BOARD_DTBOIMG_PARTITION_SIZE := 286720' "$ROOT/device/samsung/a15/BoardConfig.mk" && ok "dtbo boyutu 4096 katı" || bad "dtbo boyutu hizasız"
 
 grep -q -- '--jobs' "$ROOT/scripts/20-resume.sh" && ok "20-resume --jobs destekliyor" || bad "--jobs yok"
 grep -q 'SAFE_JOBS' "$ROOT/scripts/20-resume.sh" && ok "20-resume RAM güvenlik uyarısı" || bad "RAM uyarısı yok"
 
 grep -q -- '--avb-off' "$ROOT/scripts/31-partition-size.py" && ok "avb-off modu var" || bad "avb-off yok"
-grep -q 'Adding hash_footer failed' "$ROOT/scripts/20-resume.sh" && ok "20-resume AVB footer sorununu onarıyor" || bad "AVB onarımı yok"
+grep -q 'avb-off)' "$ROOT/scripts/20-resume.sh" && grep -q 'Adding hash_footer failed' "$ROOT/scripts/33-triage.py" && ok "20-resume AVB footer sorununu onarıyor" || bad "AVB onarımı yok"
 grep -q 'BOARD_AVB_ENABLE := false' "$ROOT/device/samsung/a15/BoardConfig.mk" && ok "AVB kapatıldı (stok imajlar ham)" || bad "AVB hâlâ açık"
+
+[ -x "$ROOT/scripts/33-triage.py" ] && ok "33-triage var" || bad "triage yok"
+grep -q '\-k 0' "$ROOT/scripts/20-resume.sh" && ok "ninja -k 0 (ilk hatada durmaz)" || bad "-k 0 yok"
+grep -q -- '--no-keep-going' "$ROOT/scripts/20-resume.sh" && ok "--no-keep-going bayrağı" || bad "bayrak yok"
+grep -q 'JOBS="${JOBS:-6}"' "$ROOT/scripts/20-resume.sh" && ok "varsayılan -j6" || bad "-j6 değil"
+grep -q 'unresolved.txt' "$ROOT/scripts/20-resume.sh" && ok "atlananlar raporlanıyor" || bad "rapor yok"
 
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

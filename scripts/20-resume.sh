@@ -32,7 +32,7 @@ SRC="${SRC:-$HOME/infinity-x}"
 PRODUCT="${PRODUCT:-infinity_a15}"
 DEVICE="${DEVICE:-a15}"
 DEVICE_DIR="${DEVICE_DIR:-device/samsung/$DEVICE}"
-JOBS="${JOBS:-4}"
+JOBS="${JOBS:-6}"
 HOST_TAG="linux-x86"
 OUT="out"
 MODE="check"
@@ -43,6 +43,7 @@ NO_REPO_FIX=0
 NO_SHIM=0
 NO_REPO_PATCH=0
 NO_LFI_FIX=0
+KEEP_GOING="${KEEP_GOING:-1}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -57,6 +58,7 @@ while [ $# -gt 0 ]; do
         --no-repo-patch) NO_REPO_PATCH=1 ;;
         --no-lfi-fix) NO_LFI_FIX=1 ;;
         -j|--jobs) JOBS="$2"; shift 2 ;;
+        --no-keep-going) KEEP_GOING=0 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -354,59 +356,6 @@ for attempt in 1 2 3 4 5 6 7 8; do
         continue
     fi
 
-    # eksik HOST ARACI: "out/host/linux-x86/bin/<araç>: not found"
-    # (proje ağaçta yoksa soong aracı hiç üretmez; elle derleyip koyarız,
-    #  soong yeniden analizi gerekmez → 55 dk kazanç)
-    notfound="$(grep -oE 'out/host/linux-x86/bin/[A-Za-z0-9._-]+: not found' "$NLOG" 2>/dev/null | head -1 | sed 's/: not found//')"
-    if [ -n "$notfound" ]; then
-        tool="$(basename "$notfound")"
-        warn "eksik host aracı: $notfound (deneme $attempt)"
-        case "$tool" in
-            lfi-bind)
-                if [ "${NO_LFI_FIX:-0}" != "1" ] && [ -f "$KIT_REPO/scripts/30-build-lfi-bind.sh" ]; then
-                    bash "$KIT_REPO/scripts/30-build-lfi-bind.sh" --src "$SRC" 2>&1 | sed 's/^/   /' \
-                        && { ok "araç kuruldu → ninja tekrar denenecek"; continue; }
-                fi
-                ;;
-        esac
-        warn "otomatik kurulum yok → elle: bash $KIT_REPO/scripts/30-build-lfi-bind.sh"
-        break
-    fi
-
-    # avbtool: "Adding hash_footer failed: Image size of X exceeds maximum ..."
-    # → footer sığmıyor (stok Samsung imajı). AVB'yi kapat, kati'yi yenile, devam.
-    if grep -q 'Adding hash_footer failed\|exceeds maximum image size' "$NLOG" 2>/dev/null; then
-        warn "avbtool footer sığmıyor → BOARD_AVB_ENABLE := false (imajlar ham kopyalanacak)"
-        if python3 "$KIT_REPO/scripts/31-partition-size.py" --src "$SRC" --avb-off 2>&1 | sed 's/^/   /'; then
-            say "kati yeniden üretiliyor (BoardConfig değişti)"
-            if "${CMD_BUILD[@]}" >"$HOME/a15-logs/kati-avb.log" 2>&1; then
-                ok "kati temiz → ninja tekrar deneniyor"
-                continue
-            fi
-            warn "kati başarısız → ayrıntı: ~/a15-logs/kati-avb.log"
-            break
-        fi
-    fi
-
-    # avbtool: "Partition size of N is not a multiple of the image block size B"
-    # → BoardConfig'teki *_PARTITION_SIZE'ı yukarı yuvarla, kati'yi yenile, devam et.
-    if grep -q 'is not a multiple of the image block size' "$NLOG" 2>/dev/null; then
-        bs="$(grep -oE 'image block size [0-9]+' "$NLOG" | tail -1 | grep -oE '[0-9]+')"
-        sz="$(grep -oE 'Partition size of [0-9]+' "$NLOG" | tail -1 | grep -oE '[0-9]+')"
-        if [ -n "${sz:-}" ] && [ -f "$KIT_REPO/scripts/31-partition-size.py" ]; then
-            warn "avbtool: bölüm boyutu $sz → ${bs:-4096} katına yuvarlanıyor (deneme $attempt)"
-            python3 "$KIT_REPO/scripts/31-partition-size.py" --src "$SRC" \
-                --size "$sz" --block "${bs:-4096}" 2>&1 | sed 's/^/   /'
-            say "kati yeniden üretiliyor (BoardConfig değişti)"
-            if "${CMD_BUILD[@]}" >"$HOME/a15-logs/kati-partsize.log" 2>&1; then
-                ok "kati temiz → ninja tekrar deneniyor"
-                continue
-            fi
-            warn "kati başarısız → ayrıntı: ~/a15-logs/kati-partsize.log"
-            break
-        fi
-    fi
-
     failed_edge="$(grep -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed 's/^FAILED: //')"
     if [ -n "$failed_edge" ]; then
         warn "düşen kenar: $failed_edge"
@@ -489,25 +438,82 @@ NLOG="$(mktemp)"
 # çıktı hem tur dosyasına (NLOG) hem birikimli build.log'a anında yazılır,
 # böylece sağlık paneli "log X s önce" yerine gerçek ilerlemeyi görür.
 date +%s > "$HOME/a15-logs/build.start" 2>/dev/null || true
-for attempt in 1 2 3 4 5 6 7 8; do
+# ninja: -k 0 → bir hedef düşse bile BAĞIMSIZ hedefler derlenmeye devam eder.
+# Turlar: her turda hata çözücü (33-triage) çalışır; bilinen sınıflar onarılır,
+# bilinmeyenler ATLANIR ve en sonda raporlanır.
+UNRES="$HOME/a15-logs/unresolved.txt"
+: > "$UNRES"
+NINJA_ARGS=(-j"$JOBS" -f "$COMBINED" -w missingoutfile=err)
+[ "${KEEP_GOING:-1}" = "1" ] && NINJA_ARGS+=(-k 0)
+TRIAGE="$KIT_REPO/scripts/33-triage.py"
+ROUND=0; NEED_KATI=0
+while [ "$ROUND" -lt 12 ]; do
+    ROUND=$(( ROUND + 1 ))
+    if [ "$NEED_KATI" = "1" ]; then
+        say "kati yeniden üretiliyor (onarım uygulandı, tur $ROUND)"
+        if "${CMD_BUILD[@]}" >"$HOME/a15-logs/kati-repair.log" 2>&1; then
+            ok "kati temiz"
+            NEED_KATI=0
+        else
+            warn "kati başarısız → ~/a15-logs/kati-repair.log"
+            rc=1; break
+        fi
+    fi
     : > "$NLOG"
-    env -i "${ENVV[@]}" "$NINJA" -j"$JOBS" -f "$COMBINED" -w missingoutfile=err bacon 2>&1 \
+    env -i "${ENVV[@]}" "$NINJA" "${NINJA_ARGS[@]}" bacon 2>&1 \
         | tee "$NLOG" | tee -a "$LOG"
     rc=${PIPESTATUS[0]}
     [ "$rc" -eq 0 ] && break
-    # soong'un üretmesi gereken phony araç hedefi mi? (order-only, boş phony ile geçilir)
-    # YALNIZ bu turun çıktısına bakılır (log birikimli; eski hatalar tekrar gösterilmesin)
-    missing="$(grep -oE "ninja: error: '[^']+', needed by" "$NLOG" 2>/dev/null | tail -1 | sed "s/ninja: error: '//;s/', needed by//")"
-    if [ -n "$missing" ] && printf '%s' "$missing" | grep -qE '^hostTool-.*-deps$'; then
-        warn "eksik phony hedef: $missing → boş phony olarak tanımlanıp devam ediliyor (deneme $attempt)"
-        echo "build $missing: phony" >> "$STUBS"
-        grep -q "^include $STUBS" "$COMBINED" || echo "include $STUBS" >> "$COMBINED"
+    [ "$ROUND" -ge 12 ] && break
+
+    say "hata çözücü (tur $ROUND)"
+    TRI="$(python3 "$TRIAGE" --log "$NLOG" 2>/dev/null)" || true
+    if [ -n "$TRI" ]; then
+        printf '%s\n' "$TRI" | cut -f1-2 | sort | uniq -c | sed 's/^/   /'
+    fi
+    applied=0
+    while IFS=$'\t' read -r kind name k1 k2 edge; do
+        [ "${kind:-}" = "FIX" ] || continue
+        case "$name" in
+            avb-off)
+                python3 "$KIT_REPO/scripts/31-partition-size.py" --src "$SRC" --avb-off 2>&1 | sed 's/^/   /' \
+                    && { applied=1; NEED_KATI=1; } ;;
+            partsize)
+                python3 "$KIT_REPO/scripts/31-partition-size.py" --src "$SRC" --size "${k1:-0}" --block "${k2:-4096}" 2>&1 | sed 's/^/   /' \
+                    && { applied=1; NEED_KATI=1; } ;;
+            hosttool)
+                case "${k1:-}" in
+                    lfi-bind) bash "$KIT_REPO/scripts/30-build-lfi-bind.sh" --src "$SRC" 2>&1 | sed 's/^/   /' && applied=1 ;;
+                    *) warn "bilinmeyen host aracı: ${k1} (atlandı)" ;;
+                esac ;;
+            repo-patch)
+                python3 "$KIT_REPO/scripts/28-repo-patch.py" --src "$SRC" 2>&1 | sed 's/^/   /' && applied=1 ;;
+            phony)
+                echo "build ${k1}: phony" >> "$STUBS"
+                grep -q "^include $STUBS" "$COMBINED" || echo "include $STUBS" >> "$COMBINED"
+                applied=1 ;;
+            *) warn "bilinmeyen onarım: ${name}" ;;
+        esac
+    done <<< "$TRI"
+
+    if [ "$applied" = "1" ]; then
+        ok "onarım uygulandı → sonraki tur"
         continue
     fi
+
+    # çözülemeyenler: kaydet, ATLA, raporla
+    printf '%s\n' "$TRI" | awk -F'\t' '$1=="SKIP" {print $2"\t"$5}' > "$UNRES"
+    warn "otomatik çözülemeyen $(wc -l < "$UNRES") hedef → ATLANDI (bağımsız işler derlendi)"
     break
 done
 if [ "$rc" -ne 0 ]; then
     printf '\n'
+    if [ -s "$UNRES" ]; then
+        printf '%s  ATLANAN HEDEFLER (%s) — bunlar olmadan ROM eksik olur%s\n' "$Y" "$(wc -l < "$UNRES")" "$R"
+        head -10 "$UNRES" | sed 's/^/   - /'
+        [ "$(wc -l < "$UNRES")" -gt 10 ] && printf '   ... (+%s) · tamamı: %s\n' "$(( $(wc -l < "$UNRES") - 10 ))" "$UNRES"
+        printf '%s  Çözüm: ilgili hatayı düzelt, sonra 20-resume --resume (kalan işler tekrar denenir)%s\n' "$D" "$R"
+    fi
     if [ -n "${missing:-}" ]; then
         printf '%s  eksik girdi: %s%s\n' "$D" "$missing" "$R"
         printf '%s  Bu hedef ağaçta tanımlı değil (modül kapalı). Kaynağını bul:%s\n' "$D" "$R"
