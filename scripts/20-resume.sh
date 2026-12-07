@@ -373,6 +373,21 @@ for attempt in 1 2 3 4 5 6 7 8; do
         break
     fi
 
+    # avbtool: "Adding hash_footer failed: Image size of X exceeds maximum ..."
+    # → footer sığmıyor (stok Samsung imajı). AVB'yi kapat, kati'yi yenile, devam.
+    if grep -q 'Adding hash_footer failed\|exceeds maximum image size' "$NLOG" 2>/dev/null; then
+        warn "avbtool footer sığmıyor → BOARD_AVB_ENABLE := false (imajlar ham kopyalanacak)"
+        if python3 "$KIT_REPO/scripts/31-partition-size.py" --src "$SRC" --avb-off 2>&1 | sed 's/^/   /'; then
+            say "kati yeniden üretiliyor (BoardConfig değişti)"
+            if "${CMD_BUILD[@]}" >"$HOME/a15-logs/kati-avb.log" 2>&1; then
+                ok "kati temiz → ninja tekrar deneniyor"
+                continue
+            fi
+            warn "kati başarısız → ayrıntı: ~/a15-logs/kati-avb.log"
+            break
+        fi
+    fi
+
     # avbtool: "Partition size of N is not a multiple of the image block size B"
     # → BoardConfig'teki *_PARTITION_SIZE'ı yukarı yuvarla, kati'yi yenile, devam et.
     if grep -q 'is not a multiple of the image block size' "$NLOG" 2>/dev/null; then

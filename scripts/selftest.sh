@@ -256,5 +256,9 @@ grep -q 'BOARD_DTBOIMG_PARTITION_SIZE := 286720' "$ROOT/device/samsung/a15/Board
 grep -q -- '--jobs' "$ROOT/scripts/20-resume.sh" && ok "20-resume --jobs destekliyor" || bad "--jobs yok"
 grep -q 'SAFE_JOBS' "$ROOT/scripts/20-resume.sh" && ok "20-resume RAM güvenlik uyarısı" || bad "RAM uyarısı yok"
 
+grep -q -- '--avb-off' "$ROOT/scripts/31-partition-size.py" && ok "avb-off modu var" || bad "avb-off yok"
+grep -q 'Adding hash_footer failed' "$ROOT/scripts/20-resume.sh" && ok "20-resume AVB footer sorununu onarıyor" || bad "AVB onarımı yok"
+grep -q 'BOARD_AVB_ENABLE := false' "$ROOT/device/samsung/a15/BoardConfig.mk" && ok "AVB kapatıldı (stok imajlar ham)" || bad "AVB hâlâ açık"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

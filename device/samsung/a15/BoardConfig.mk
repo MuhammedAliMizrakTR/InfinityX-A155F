@@ -156,7 +156,12 @@ TARGET_RECOVERY_UI_MARGIN_HEIGHT := 120
 # HASHTREE_DISABLED | VERIFICATION_DISABLED. Odin paketine mutlaka vbmeta.img ve
 # vbmeta_system.img girmelidir (bkz. scripts/05-make-ap-tar.py).
 # ---------------------------------------------------------------------------
-BOARD_AVB_ENABLE := true
+# KAPALI: dtbo/boot/vendor_boot imajları stok ROM'dan geliyor (Samsung imzalı).
+# Üzerlerine AOSP test anahtarıyla hash footer eklenince avbtool sığmıyor:
+#   Image size of 285040 exceeds maximum image size of 217088 ...
+# Ayrıca stok imzayı kendi anahtarımızla değiştirmek yanlış olur. Bootloader
+# açık olduğu için AVB zorunlu değil; imajlar ham kopyalanır.
+BOARD_AVB_ENABLE := false
 BOARD_AVB_MAKE_VBMETA_IMAGE_ARGS += --flags 3
 BOARD_AVB_RECOVERY_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
 BOARD_AVB_RECOVERY_ALGORITHM := SHA256_RSA4096

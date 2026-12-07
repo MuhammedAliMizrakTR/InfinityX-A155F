@@ -84,7 +84,36 @@ def main():
     ap.add_argument("--block", type=int, default=4096)
     ap.add_argument("--all", action="store_true", help="tüm PARTITION_SIZE değerlerini hizala")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--avb-off", action="store_true",
+                    help="BOARD_AVB_ENABLE'ı false yap (footer sığmıyorsa)")
     a = ap.parse_args()
+
+    if a.avb_off:
+        n = 0
+        for cfg in find_boardconfigs(a.src):
+            try:
+                with open(cfg, errors="replace") as fh:
+                    txt = fh.readlines()
+            except OSError:
+                continue
+            for i, line in enumerate(txt):
+                m = re.match(r"^\s*BOARD_AVB_ENABLE\s*:?=\s*(\S+)", line)
+                if m and m.group(1).startswith("true"):
+                    if not a.dry_run:
+                        bak = cfg + ".bak-partsize"
+                        if not os.path.exists(bak):
+                            shutil.copy2(cfg, bak)
+                        txt[i] = f"BOARD_AVB_ENABLE := false   {MARK} (avbtool footer sığmıyor)\n"
+                    print(f"  {'▸' if a.dry_run else '✓'} {os.path.relpath(cfg, a.src)}: BOARD_AVB_ENABLE true → false")
+                    n += 1
+                    if not a.dry_run:
+                        with open(cfg, "w") as fh:
+                            fh.writelines(txt)
+                    break
+        if n == 0:
+            print("  ! BOARD_AVB_ENABLE := true bulunamadı")
+            return 1
+        return 0
 
     if not a.all and not a.size:
         print("✗ --size ya da --all gerekli", file=sys.stderr)
