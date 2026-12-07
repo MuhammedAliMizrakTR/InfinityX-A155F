@@ -56,6 +56,7 @@ while [ $# -gt 0 ]; do
         --no-shim) NO_SHIM=1 ;;
         --no-repo-patch) NO_REPO_PATCH=1 ;;
         --no-lfi-fix) NO_LFI_FIX=1 ;;
+        -j|--jobs) JOBS="$2"; shift 2 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;
     esac
@@ -444,6 +445,18 @@ ok "yazıldı: $COMBINED"
 sed 's/^/   /' "$COMBINED"
 
 # ── 4) ninja ───────────────────────────────────────────────────────────────
+# RAM güvenlik kontrolü: clang derlemesi tepe anında iş başına ~1.5-2 GB,
+# java/dex/apex işleri 2-3 GB isteyebilir. Aşarsan çekirdek swap'a (disk) taşar
+# ve derleme 3-10 kat YAVAŞLAR; ağır durumda OOM kill olur.
+RAM_GB=$(( $(awk '/MemTotal/{printf "%d", $2/1048576}' /proc/meminfo) ))
+CPUS=$(nproc)
+[ "$JOBS" -gt "$CPUS" ] && { warn "-j$JOBS > $CPUS çekirdek → -j$CPUS yapıldı"; JOBS="$CPUS"; }
+SAFE_JOBS=$(( RAM_GB / 4 )); [ "$SAFE_JOBS" -lt 2 ] && SAFE_JOBS=2
+if [ "$JOBS" -gt "$SAFE_JOBS" ]; then
+    warn "-j$JOBS: RAM ${RAM_GB} GB → güvenli sınır -j$SAFE_JOBS. Swap'a taşma riski var."
+    warn "   izle: free -g · dmesg | grep -c 'Out of memory'   (artarsa -j$SAFE_JOBS ile tekrar başlat)"
+fi
+
 say "ninja: derleme (soong analizi YOK, -j$JOBS)"
 # soong_ui, ninja ortamını kati'nin yazdığı env dosyasından kurar (ninja.go)
 if [ -f "$OUT/env$SUFFIX.sh" ]; then

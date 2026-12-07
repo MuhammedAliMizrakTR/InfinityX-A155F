@@ -253,5 +253,8 @@ grep -q 'bu koşu' "$ROOT/scripts/18-health.sh" && ok "health bu koşu/toplam ay
 grep -q 'multiple of the image block size' "$ROOT/scripts/20-resume.sh" && ok "20-resume bölüm boyutunu hizalıyor" || bad "bölüm boyutu onarımı yok"
 grep -q 'BOARD_DTBOIMG_PARTITION_SIZE := 286720' "$ROOT/device/samsung/a15/BoardConfig.mk" && ok "dtbo boyutu 4096 katı" || bad "dtbo boyutu hizasız"
 
+grep -q -- '--jobs' "$ROOT/scripts/20-resume.sh" && ok "20-resume --jobs destekliyor" || bad "--jobs yok"
+grep -q 'SAFE_JOBS' "$ROOT/scripts/20-resume.sh" && ok "20-resume RAM güvenlik uyarısı" || bad "RAM uyarısı yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
