@@ -266,5 +266,8 @@ grep -q -- '--no-keep-going' "$ROOT/scripts/20-resume.sh" && ok "--no-keep-going
 grep -q 'JOBS="${JOBS:-6}"' "$ROOT/scripts/20-resume.sh" && ok "varsayılan -j6" || bad "-j6 değil"
 grep -q 'unresolved.txt' "$ROOT/scripts/20-resume.sh" && ok "atlananlar raporlanıyor" || bad "rapor yok"
 
+[ -x "$ROOT/scripts/34-night.sh" ] && ok "34-night var" || bad "gece döngüsü yok"
+grep -q 'ilerleme yok' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü takılmayı fark eder" || bad "takılma kontrolü yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
