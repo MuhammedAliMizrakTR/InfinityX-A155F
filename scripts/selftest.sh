@@ -269,5 +269,8 @@ grep -q 'unresolved.txt' "$ROOT/scripts/20-resume.sh" && ok "atlananlar raporlan
 [ -x "$ROOT/scripts/34-night.sh" ] && ok "34-night var" || bad "gece döngüsü yok"
 grep -q 'ilerleme yok' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü takılmayı fark eder" || bad "takılma kontrolü yok"
 
+grep -q "grep -c 'Out of memory: Killed process')" "$ROOT/scripts/18-health.sh" && ok "OOM sayacı tek değer (integer bug yok)" || bad "OOM sayacı hâlâ çift değer üretiyor"
+grep -q 'health-step-max' "$ROOT/scripts/18-health.sh" && ok "ilerleme yüzdesi geri sarmıyor (yüksek damga)" || bad "yüksek damga yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

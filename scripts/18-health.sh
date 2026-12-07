@@ -68,7 +68,13 @@ last_progress() {
     printf '%s' "$l"
 }
 kati_seen() { grep -q 'finishing Make packaging rules' "$LOG" 2>/dev/null && echo 1 || echo 0; }
-nj_step()   { local f="$SRC/out/.ninja_log"; [ -s "$f" ] && echo $(( $(wc -l < "$f") - 1 )); }
+nj_step()   { local f="$SRC/out/.ninja_log" hf="$LOGDIR/.health-step-max" v=0 m=0
+    [ -s "$f" ] && v=$(( $(wc -l < "$f") - 1 )); [ "$v" -lt 0 ] && v=0
+    if [ -s "$hf" ]; then read -r m < "$hf" 2>/dev/null; fi
+    case "${m:-}" in ''|*[!0-9]*) m=0 ;; esac
+    # log sıfırlandıysa yüksek damga korunur (yüzde geri sarmasın)
+    if [ "$v" -ge "$m" ]; then printf '%s\n' "$v" > "$hf" 2>/dev/null || true; echo "$v"
+    else echo "$m"; fi; }
 nj_total()  { grep -aoE '\[[0-9]+/[0-9]+\]' "$LOG" 2>/dev/null | tail -1 | grep -oE '/[0-9]+' | tr -d '/'; }
 # Grafiğin GERÇEK toplam hedef sayısı: ninja dosyalarındaki `build` kenarları
 # (combined + subninja/include zinciri). Arka planda, 15 dk önbellekle hesaplanır.
@@ -195,7 +201,8 @@ oom_cnt() {
     case "${t:-}" in ''|*[!0-9]*) t=0 ;; esac
     case "${n:-}" in ''|*[!0-9]*) n=0 ;; esac
     if [ $(( now - t )) -ge 60 ]; then
-        n=$(dmesg 2>/dev/null | grep -c 'Out of memory: Killed process' || echo 0)
+        n=$(dmesg 2>/dev/null | grep -c 'Out of memory: Killed process')
+        case "${n:-}" in ''|*[!0-9]*) n=0 ;; esac
         printf '%s:%s\n' "$now" "$n" > "$f" 2>/dev/null || true
     fi
     echo "$n"
@@ -371,7 +378,7 @@ render() {
                {c++; if(c<=7) printf "   %-7s %-9s %-6s %-8s %s\n", $1,
                     sprintf("%dh%02dm",$2/3600,($2%3600)/60), $3, int($4/1024), $5}' \
       | head -9
-    if ! pgrep -f 'soong_ui|soong_build|siso' >/dev/null 2>&1; then
+    if ! pgrep -f 'soong_ui|soong_build|siso|ninja|clang|rustc|javac|java ' >/dev/null 2>&1; then
         printf '   %s(aktif derleme süreci yok)%s\n' "$DIM" "$R"
     fi
 
