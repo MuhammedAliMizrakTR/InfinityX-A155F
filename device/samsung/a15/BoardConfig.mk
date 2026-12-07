@@ -107,7 +107,10 @@ BOARD_FLASH_BLOCK_SIZE := 262144
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_RECOVERYIMAGE_PARTITION_SIZE := 83886080
-BOARD_DTBOIMG_PARTITION_SIZE := 285040
+# avbtool bölüm boyutunun 4096'nın katı olmasını ister; 285040 (imaj boyutu)
+# değil, yukarı yuvarlanmış 286720 kullanılır (fark 1680 bayt; gerçek dtbo
+# bölümü MB mertebesinde olduğu için güvenli).
+BOARD_DTBOIMG_PARTITION_SIZE := 286720
 
 BOARD_SUPER_PARTITION_SIZE := 11744051200
 BOARD_SUPER_PARTITION_GROUPS := samsung_dynamic_partitions

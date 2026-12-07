@@ -372,6 +372,25 @@ for attempt in 1 2 3 4 5 6 7 8; do
         break
     fi
 
+    # avbtool: "Partition size of N is not a multiple of the image block size B"
+    # → BoardConfig'teki *_PARTITION_SIZE'ı yukarı yuvarla, kati'yi yenile, devam et.
+    if grep -q 'is not a multiple of the image block size' "$NLOG" 2>/dev/null; then
+        bs="$(grep -oE 'image block size [0-9]+' "$NLOG" | tail -1 | grep -oE '[0-9]+')"
+        sz="$(grep -oE 'Partition size of [0-9]+' "$NLOG" | tail -1 | grep -oE '[0-9]+')"
+        if [ -n "${sz:-}" ] && [ -f "$KIT_REPO/scripts/31-partition-size.py" ]; then
+            warn "avbtool: bölüm boyutu $sz → ${bs:-4096} katına yuvarlanıyor (deneme $attempt)"
+            python3 "$KIT_REPO/scripts/31-partition-size.py" --src "$SRC" \
+                --size "$sz" --block "${bs:-4096}" 2>&1 | sed 's/^/   /'
+            say "kati yeniden üretiliyor (BoardConfig değişti)"
+            if "${CMD_BUILD[@]}" >"$HOME/a15-logs/kati-partsize.log" 2>&1; then
+                ok "kati temiz → ninja tekrar deneniyor"
+                continue
+            fi
+            warn "kati başarısız → ayrıntı: ~/a15-logs/kati-partsize.log"
+            break
+        fi
+    fi
+
     failed_edge="$(grep -m1 '^FAILED: ' "$NLOG" 2>/dev/null | sed 's/^FAILED: //')"
     if [ -n "$failed_edge" ]; then
         warn "düşen kenar: $failed_edge"
