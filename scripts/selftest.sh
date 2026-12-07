@@ -289,5 +289,8 @@ while [ $# -gt 0 ]; do case "$1" in --resume) ;; --no-kati) N=1 ;; -j|--jobs) JO
 echo "$JOBS/$N"')
 [ "$ARGS" = "4/1" ] && ok "arg ayrıştırma: --jobs 4 --no-kati birlikte" || bad "arg ayrıştırma bozuk ($ARGS)"
 
+[ -x "$ROOT/scripts/40-cloud-vm.sh" ] && ok "40-cloud-vm var" || bad "bulut kurulum betiği yok"
+[ -f "$ROOT/docs/16-BULUT.md" ] && ok "bulut rehberi var" || bad "bulut rehberi yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
