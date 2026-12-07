@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
         --no-shim) NO_SHIM=1 ;;
         --no-repo-patch) NO_REPO_PATCH=1 ;;
         --no-lfi-fix) NO_LFI_FIX=1 ;;
-        -j|--jobs) JOBS="$2"; shift 2 ;;
+        -j|--jobs) JOBS="$2"; shift ;;
         --no-keep-going) KEEP_GOING=0 ;;
         -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "bilinmeyen: $1" >&2; exit 2 ;;

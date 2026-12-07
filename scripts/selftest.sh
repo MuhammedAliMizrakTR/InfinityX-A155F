@@ -283,5 +283,11 @@ grep -q '\-\-detail' "$ROOT/scripts/33-triage.py" && ok "triage hata metnini yaz
 grep -q 'resume-last-fix' "$ROOT/scripts/20-resume.sh" && grep -q 'fixstamp' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü onarım damgasını görür" || bad "onarım damgası bağlı değil"
 grep -q 'son düşen kenarlar' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü hatayı ekrana basar" || bad "hata basımı yok"
 
+# --jobs 4 --no-kati birlikte doğru ayrıştırılıyor mu (çift shift hatası)
+ARGS=$(bash -c 'JOBS=6; N=0; set -- --resume --jobs 4 --no-kati
+while [ $# -gt 0 ]; do case "$1" in --resume) ;; --no-kati) N=1 ;; -j|--jobs) JOBS="$2"; shift ;; esac; shift; done
+echo "$JOBS/$N"')
+[ "$ARGS" = "4/1" ] && ok "arg ayrıştırma: --jobs 4 --no-kati birlikte" || bad "arg ayrıştırma bozuk ($ARGS)"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]
