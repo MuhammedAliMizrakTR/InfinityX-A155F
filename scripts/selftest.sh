@@ -280,5 +280,8 @@ grep -q 'mkdir-dest)' "$ROOT/scripts/20-resume.sh" && ok "eksik hedef dizini oto
 grep -q 'simguard)' "$ROOT/scripts/20-resume.sh" && ok "SimGuard javac hatası ROM'u kilitlemez" || bad "simguard onarımı yok"
 grep -q '\-\-detail' "$ROOT/scripts/33-triage.py" && ok "triage hata metnini yazdırır (--detail)" || bad "--detail yok"
 
+grep -q 'resume-last-fix' "$ROOT/scripts/20-resume.sh" && grep -q 'fixstamp' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü onarım damgasını görür" || bad "onarım damgası bağlı değil"
+grep -q 'son düşen kenarlar' "$ROOT/scripts/34-night.sh" && ok "gece döngüsü hatayı ekrana basar" || bad "hata basımı yok"
+
 echo "===== sonuç: $PASS geçti, $FAIL kaldı ====="
 [ "$FAIL" -eq 0 ]

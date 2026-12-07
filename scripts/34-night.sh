@@ -42,10 +42,16 @@ ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; }
 
-built() {  # tamamlanan hedef sayısı (ninja her hedefi .ninja_log'a yazar)
+# .ninja_log her turda sıfırlanabiliyor (kati/scratch). Ham sayı "ilerleme"
+# ölçütü olarak GÜVENİLMEZ. İki güvenilir sinyal kullanılır:
+#   1) düşen kenar sayısı azaldı mı (unresolved.txt satır sayısı)
+#   2) 20-resume bir onarım uyguladı mı (.resume-last-fix tazelendi mi)
+built() {
     local f="$SRC/out/.ninja_log"
     if [ -s "$f" ]; then echo $(( $(wc -l < "$f") - 1 )); else echo 0; fi
 }
+fails() { local f="$LOGDIR/unresolved.txt"; [ -s "$f" ] && wc -l < "$f" || echo 0; }
+fixstamp() { local f="$LOGDIR/.resume-last-fix"; [ -s "$f" ] && cat "$f" || echo 0; }
 
 mkdir -p "$LOGDIR"
 prev=0
@@ -60,14 +66,20 @@ while [ "$round" -lt "$ROUNDS" ]; do
         exit 0
     fi
 
-    cur=$(built)
-    delta=$(( cur - prev ))
-    say "tur $round bitti · tamamlanan hedef: $cur (+$delta)"
-    if [ "$delta" -le 0 ]; then
-        bad "ilerleme yok → gerçek engel var, döngü duruyor"
+    if grep -q '^FAILED:' "$LOGDIR/build.log" 2>/dev/null; then
+        printf '  \033[2mson düşen kenarlar:\033[0m\n'
+        grep -A4 '^FAILED:' "$LOGDIR/build.log" 2>/dev/null | tail -14 | sed 's/^/    /'
+    fi
+    cur=$(built); nf=$(fails); fx=$(fixstamp)
+    say "tur $round bitti · hedef: $cur · engel: $nf · onarım damgası: $fx"
+    # ilerleme = engel azaldı VEYA yeni onarım uygulandı
+    if [ "$nf" -lt "${prev_f:-999999}" ] || [ "$fx" != "${prev_fx:-0}" ]; then
+        ok "ilerleme var (engel $nf, önceki ${prev_f:-?}) → sonraki tur"
+    else
+        bad "yeni onarım yok, engel sayısı aynı ($nf) → döngü duruyor"
         break
     fi
-    prev=$cur
+    prev=$cur; prev_f=$nf; prev_fx=$fx
 done
 
 printf '\n%s── ÖZET ──%s\n' "$(printf '\033[1m')" "$(printf '\033[0m')"

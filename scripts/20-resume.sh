@@ -525,6 +525,7 @@ while [ "$ROUND" -lt 12 ]; do
 
     if [ "$applied" = "1" ]; then
         ok "onarım uygulandı → sonraki tur"
+        date +%s > "$HOME/a15-logs/.resume-last-fix" 2>/dev/null || true
         continue
     fi
 
